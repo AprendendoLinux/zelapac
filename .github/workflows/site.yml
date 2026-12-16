@@ -11,9 +11,15 @@ jobs:
   image:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-      - run: |
+      - uses: actions/checkout@v5
+      - name: Constrói e publica a imagem
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
           IMG=ghcr.io/aprendendolinux/zelapac-site
-          docker build -t $IMG:latest -t $IMG:${{ github.sha }} --label org.opencontainers.image.source=https://github.com/${{ github.repository }} site
-          docker push $IMG:latest && docker push $IMG:${{ github.sha }}
+          {
+            echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin &&
+            docker build -t $IMG:latest -t $IMG:${{ github.sha }} --label org.opencontainers.image.source=https://github.com/${{ github.repository }} site &&
+            docker push $IMG:latest && docker push $IMG:${{ github.sha }}
+          } 2>&1 | tee /tmp/site.log || { echo "::error::$(grep -iE 'error|denied|fail' /tmp/site.log | tail -3 | tr '\n' ' ')"; exit 1; }
