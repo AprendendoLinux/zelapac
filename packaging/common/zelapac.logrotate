@@ -1,0 +1,10 @@
+/var/log/zelapac.log {
+    weekly
+    rotate 4
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 root adm
+    # Sem postrotate/restart: o daemon reabre o arquivo sozinho (WatchedFileHandler).
+}

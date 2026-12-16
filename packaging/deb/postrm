@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+case "$1" in
+purge)
+    rm -rf /var/lib/zelapac
+    rm -f /var/log/zelapac.log /var/log/zelapac.log.*
+    ;;
+esac
+
+exit 0

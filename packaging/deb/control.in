@@ -1,0 +1,17 @@
+Package: zelapac
+Version: @VERSION@
+Architecture: all
+Section: admin
+Priority: optional
+Maintainer: Henrique Fagundes <henrique@henrique.tec.br>
+Homepage: https://zelapac.henrique.tec.br
+Depends: python3 (>= 3.6), python3-apt, ca-certificates, tzdata
+Recommends: iproute2
+Conflicts: apt-monitor, apt-monitor-plus
+Replaces: apt-monitor, apt-monitor-plus
+Installed-Size: @SIZE@
+Description: zela pelos pacotes do servidor: alertas e relatório diário ao cliente
+ Avisa os administradores, na hora, por Telegram e/ou e-mail quando há
+ atualizações pendentes, destacando kernel e segurança, e envia ao cliente um
+ relatório diário do que foi atualizado, com sucesso e falha, além de avisar
+ sobre pendências antigas. Substitui o APT Monitor e migra a configuração dele.

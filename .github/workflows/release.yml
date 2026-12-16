@@ -1,0 +1,18 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confere tag x versão
+        run: test "v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/zelapac.py)" = "$GITHUB_REF_NAME"
+      - run: ./build.sh
+      - run: cd dist && sha256sum ./*.deb ./*.rpm > SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "Zelapac ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}

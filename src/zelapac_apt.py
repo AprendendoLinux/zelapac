@@ -1,0 +1,272 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Zelapac: tudo o que é específico do APT/dpkg (Debian, Ubuntu e derivados)."""
+
+import gzip
+import os
+import re
+import subprocess
+import time
+
+from zelapac import HistoryEntry, PackageResult, Update, log, short_name
+
+LABEL = "APT"
+UPGRADE_COMMAND = "sudo apt update && sudo apt upgrade"
+HISTORY_LOG = "/var/log/apt/history.log"
+DPKG_LOG = "/var/log/dpkg.log"
+REBOOT_FILE = "/var/run/reboot-required"
+APT_WATCH = ("/var/lib/apt/lists", "/var/lib/dpkg/status")   # mudam quando há lista nova / pacote instalado
+APT_SETTLE = 20         # segundos sem mexer nesses caminhos até considerar que o apt terminou
+INPROGRESS_GRACE = 300  # segundos: entrada do apt sem End-Date mais nova que isso ainda pode estar rodando
+
+
+KERNEL_RE = re.compile(
+    r"^(?!.*(headers|dbg|tools))("
+    r"linux-(signed-)?image-.+"
+    r"|linux-(generic|virtual|lowlatency|aws|azure|gcp|oracle|kvm|raspi|ibm|gke|oem)"
+    r"(-[a-z]+)?(-[0-9][0-9.]*)?"
+    r"|raspberrypi-kernel"
+    r")$"
+)
+
+
+def is_kernel_package(name):
+    """True só para imagens de kernel e metapacotes (não headers/firmware)."""
+    return bool(KERNEL_RE.match(name))
+
+
+def _is_security_origin(candidate):
+    try:
+        for origin in candidate.origins:
+            archive = (origin.archive or "").lower()
+            label = (origin.label or "").lower()
+            if archive.endswith("-security") or label == "debian-security":
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def collect_updates(update_cache=True):
+    """Retorna a lista de ``Update`` pendentes, ou ``None`` se o apt falhou.
+
+    Distinguir "falha" de "nenhuma atualização" evita falsos "tudo em dia".
+    """
+    try:
+        import apt
+        import apt_pkg
+    except ImportError:
+        log.error("Módulo python3-apt não encontrado (apt install python3-apt).")
+        return None
+
+    try:
+        cache = apt.Cache()
+    except Exception as exc:
+        log.error("Falha ao abrir o cache do APT: %s", exc)
+        return None
+
+    if update_cache:
+        if os.geteuid() != 0:
+            log.warning("Sem privilégios de root: 'apt update' ignorado, usando a lista local.")
+        else:
+            try:
+                cache.update()
+            except Exception as exc:
+                # Lock ocupado (unattended-upgrades) ou repositório fora do ar:
+                # seguimos com a lista local, que continua válida.
+                log.warning("Não foi possível atualizar as listas do APT (%s); usando a lista local.", exc)
+    try:
+        cache.open(None)
+    except Exception as exc:
+        log.error("Falha ao ler o cache do APT: %s", exc)
+        return None
+
+    updates = []
+    for pkg in cache:
+        try:
+            if not pkg.is_upgradable or pkg.candidate is None or pkg.installed is None:
+                continue
+            if pkg._pkg.selected_state == apt_pkg.SELSTATE_HOLD:
+                continue  # pacote em 'hold': o admin pediu para não atualizar
+            updates.append(Update(pkg.name, pkg.installed.version, pkg.candidate.version,
+                                  _is_security_origin(pkg.candidate)))
+        except Exception as exc:
+            log.debug("Ignorando %s: %s", getattr(pkg, "name", "?"), exc)
+    updates.sort(key=lambda u: (not u.security, u.name))
+    return updates
+
+
+def reboot_required(path=REBOOT_FILE):
+    if not os.path.exists(path):
+        return False, []
+    pkgs = []
+    try:
+        with open(path + ".pkgs", encoding="utf-8", errors="replace") as handle:
+            pkgs = sorted(set(line.strip() for line in handle if line.strip()))
+    except OSError:
+        pass
+    return True, pkgs
+
+
+UPGRADE_RE = re.compile(r"(\S+) \(([^,()]+), ([^,()]+)(?:, [^()]*)?\)")
+DPKG_INSTALLED_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) status installed (\S+) (\S+)\s*$")
+
+
+def apt_signature(paths=APT_WATCH):
+    """Quando foram modificados os caminhos que o apt mexe ao baixar listas ou instalar pacotes."""
+    mtimes = []
+    for path in paths:
+        try:
+            mtimes.append(os.stat(path).st_mtime)
+        except OSError:
+            mtimes.append(0.0)
+    return tuple(mtimes)
+
+
+def apt_changed(previous, current, now, settle=APT_SETTLE):
+    """True se o apt mexeu nos arquivos e já terminou (evita checar no meio de um 'apt update')."""
+    return current != previous and now - max(current) >= settle
+
+
+
+def _parse_apt_date(value):
+    parts = value.split()
+    if len(parts) != 2:
+        return None
+    try:
+        return time.mktime(time.strptime(" ".join(parts), "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return None
+
+
+def parse_history(text):
+    """Lê o conteúdo de um history.log do apt e devolve só as execuções que atualizaram pacotes."""
+    entries = []
+    for block in re.split(r"\n\s*\n", text or ""):
+        fields = {}
+        for line in block.splitlines():
+            key, sep, value = line.partition(": ")
+            if sep:
+                fields[key.strip()] = value.strip()
+        start = _parse_apt_date(fields.get("Start-Date", ""))
+        upgrades = [(m.group(1), m.group(2).strip(), m.group(3).strip())
+                    for m in UPGRADE_RE.finditer(fields.get("Upgrade", ""))]
+        if start is None or not upgrades:
+            continue
+        commandline = fields.get("Commandline", "")
+        requested_by = fields.get("Requested-By", "")
+        # unattended-upgrades não é "trabalho do administrador": fica fora dos relatórios.
+        automatic = "unattended-upgrade" in commandline
+        entries.append(HistoryEntry(start, _parse_apt_date(fields.get("End-Date", "")), commandline,
+                                    requested_by, automatic, fields.get("Error", ""), upgrades))
+    return entries
+
+
+def _read_text(path):
+    """Lê um log (texto ou .gz); devolve '' se não existir ou não puder ser lido."""
+    try:
+        opener = gzip.open if path.endswith(".gz") else open
+        with opener(path, "rt", encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except (OSError, EOFError):
+        return ""
+
+
+class Verifier(object):
+    """Diz se um pacote chegou à versão nova: dpkg.log primeiro, dpkg-query como reserva.
+
+    Atenção à arquitetura: para pacotes ``Architecture: all`` o apt escreve ``pacote:amd64`` no history.log, mas o
+    dpkg escreve ``pacote:all`` no dpkg.log (e o dpkg-query nem acha ``pacote:amd64``). Por isso a busca tenta o nome
+    exato e depois ignora a arquitetura.
+    """
+
+    def __init__(self, dpkg_logs=(DPKG_LOG + ".1", DPKG_LOG)):
+        self.installed = {}         # (pacote:arq, versão) -> instante
+        self.any_arch = {}          # (pacote, versão) -> instante, sem a arquitetura
+        for path in dpkg_logs:
+            for line in _read_text(path).splitlines():
+                match = DPKG_INSTALLED_RE.match(line)
+                if match:
+                    ts = _parse_apt_date(match.group(1))
+                    if ts is not None:
+                        name, version = match.group(2), match.group(3)
+                        self.installed[(name, version)] = ts
+                        self.any_arch[(short_name(name), version)] = ts
+
+    def __call__(self, name, new_version, start_ts):
+        ts = self.installed.get((name, new_version))
+        if ts is None:
+            ts = self.any_arch.get((short_name(name), new_version))
+        if ts is not None and ts >= start_ts - 5:
+            return True
+        return self._query(name, new_version)
+
+    @staticmethod
+    def _query(name, new_version):
+        """Confere no dpkg-query se o pacote está instalado na versão esperada (ou mais nova)."""
+        for candidate in (name, short_name(name)):
+            try:
+                out = subprocess.check_output(["dpkg-query", "-W", "-f=${db:Status-Status} ${Version}\n", candidate],
+                                              universal_newlines=True, stderr=subprocess.DEVNULL, timeout=15)
+            except (OSError, subprocess.SubprocessError):
+                continue            # ex.: "pacote:amd64" não existe para pacotes 'all'; tenta o nome sem arquitetura
+            for line in out.splitlines():
+                status, _, version = line.strip().partition(" ")
+                if status != "installed" or not version:
+                    continue
+                try:
+                    if subprocess.call(["dpkg", "--compare-versions", version, "ge", new_version],
+                                       stderr=subprocess.DEVNULL, timeout=15) == 0:
+                        return True
+                except (OSError, subprocess.SubprocessError):
+                    pass
+        return False
+
+
+class Backend(object):
+    LABEL = LABEL
+
+    def __init__(self, history_log=HISTORY_LOG, verifier_factory=Verifier):
+        self.history_log = history_log
+        self.verifier_factory = verifier_factory
+        self._history_mtime = None
+        self._history_deferred = False
+
+    def collector(self, _cfg):
+        return collect_updates
+
+    def reboot_required(self):
+        return reboot_required()
+
+    def signature(self):
+        return apt_signature()
+
+    def changed(self, previous, current, now):
+        return apt_changed(previous, current, now)
+
+    def record_runs(self, history, now):
+        """Lê o history.log do apt e grava as execuções que atualizaram pacotes (insumo do relatório)."""
+        try:
+            mtime = os.stat(self.history_log).st_mtime
+        except OSError:
+            mtime = None
+        if mtime != self._history_mtime or self._history_deferred:
+            self._history_deferred = False
+            # O apt gira o history.log em .1.gz (compress, sem delaycompress); aceita também .1 puro.
+            text = "\n\n".join(_read_text(self.history_log + suffix) for suffix in (".1.gz", ".1", ""))
+            verifier = None
+            for entry in sorted(parse_history(text), key=lambda e: e.start_ts):
+                if entry.automatic or entry.start_ts < history.since_ts:
+                    continue
+                if history.has_run(entry.start_ts, entry.commandline):
+                    continue
+                if entry.end_ts is None and mtime is not None and now - mtime < INPROGRESS_GRACE:
+                    self._history_deferred = True   # o apt ainda pode estar trabalhando
+                    continue
+                verifier = verifier or self.verifier_factory()
+                results = [PackageResult(n, o, v, bool(verifier(n, v, entry.start_ts))) for n, o, v in entry.upgrades]
+                if history.add_run(entry, results) is not None:
+                    log.info("Atualização registrada: %d pacote(s), %d com falha.",
+                             len(results), sum(1 for r in results if not r.ok))
+            self._history_mtime = mtime
+
+        return True
