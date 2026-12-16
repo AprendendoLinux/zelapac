@@ -13,8 +13,8 @@ jobs:
       matrix:
         python: ["3.8", "3.12"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - run: python3 -m unittest discover -s tests/apt
@@ -22,7 +22,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: pipx run ruff check --isolated --select E9,F src tests site
       - run: shellcheck -S warning build.sh tools/*.sh tests/docker/*.sh packaging/common/migrate.sh packaging/deb/p* 
   integration:
@@ -32,10 +32,14 @@ jobs:
       matrix:
         image: ["debian:11", "debian:12", "debian:13", "ubuntu:20.04", "ubuntu:22.04", "ubuntu:24.04", "rockylinux:8", "rockylinux:9", "almalinux:10", "oraclelinux:9"]
     steps:
-      - uses: actions/checkout@v4
-      - run: tests/docker/run-matrix.sh "${{ matrix.image }}"
+      - uses: actions/checkout@v5
+      - name: Instalação e migração
+        run: |
+          tests/docker/run-matrix.sh "${{ matrix.image }}" && exit 0
+          echo "::error::$(tail -n 8 /tmp/zelapac-*.log | tr '\n' ' ')"
+          exit 1
   systemd:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: tests/docker/systemd-test.sh
