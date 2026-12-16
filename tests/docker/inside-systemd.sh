@@ -9,7 +9,7 @@ if [ $FAM = apt ]; then
 else
     dnf -y -q install python3 python3-dnf rpm-build createrepo_c iproute tzdata >/dev/null
     mkdir -p /etc/yum.repos.d/disabled; mv /etc/yum.repos.d/*.repo /etc/yum.repos.d/disabled/
-    NEW=$(ls /work/dist/zelapac-*.noarch.rpm)
+    for f in /work/dist/zelapac-*.noarch.rpm; do case "$f" in *.el7.*) ;; *) NEW=$f ;; esac; done
 fi
 demo demo-a 1.0 base; refresh_repo base; update_lists; pkg_install demo-a >/dev/null
 demo demo-a 2.0 upd; refresh_repo upd; update_lists

@@ -1,5 +1,7 @@
 # Compressão xz: legível por qualquer rpm do EL8 em diante.
 %global _binary_payload w9.xzdio
+# Sem .pyc/.pyo: o rpmbuild do EL7 compilaria tudo com o Python 2, e o Zelapac roda no Python 3.
+%global __os_install_post %(echo '%{__os_install_post}' | sed -e 's!/usr/lib[^[:space:]]*/brp-python-bytecompile[[:space:]].*$!!g')
 
 Name:           zelapac
 Version:        @VERSION@

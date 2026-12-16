@@ -6,19 +6,39 @@ cd "$(dirname "$0")" || exit 1
 VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/zelapac.py)
 [ -n "$VERSION" ] || { echo "não achei __version__" >&2; exit 1; }
 
-if [ "${1:-}" != "--native" ] && { ! command -v rpmbuild >/dev/null || ! command -v dpkg-deb >/dev/null; }; then
-    # cria a imagem de compilação (uma vez) e roda este script dentro dela
-    printf 'FROM debian:stable-slim\nRUN apt-get update -qq && apt-get install -y -qq rpm >/dev/null\n' \
-        | docker build -q -t zelapac-build - >/dev/null
-    rm -rf dist          # sem pacotes de versões anteriores misturados
-    tar -C . --exclude=.git --exclude=dist --exclude=build -c . \
-        | docker run -i --rm zelapac-build bash -c 'mkdir /s && tar -C /s -x && /s/build.sh --native >&2 && tar -C /s -c dist' \
-        | tar -x
-    ls dist
-    exit 0
-fi
+# Imagem do EL7: o pacote legacy é gerado pelo rpmbuild 4.11 do próprio CentOS 7 (um rpmbuild novo pode
+# exigir recursos, como rpmlib(LargeFiles), que o rpm do EL7 não conhece).
+build_el7_image() {
+    printf '%s\n' 'FROM centos:7' \
+        'RUN rm -f /etc/yum.repos.d/*.repo && for r in os updates; do printf "[%s]\nname=%s\nbaseurl=https://archive.kernel.org/centos-vault/7.9.2009/%s/\$basearch/\n  https://mirror.nsc.liu.se/centos-store/7.9.2009/%s/\$basearch/\n  https://vault.centos.org/7.9.2009/%s/\$basearch/\ngpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-CentOS-7\n" $r $r $r $r $r; done > /etc/yum.repos.d/vault.repo && yum -q -y install rpm-build >/dev/null && yum clean all >/dev/null' \
+        | docker build -q -t zelapac-build-el7 - >/dev/null
+}
 
-rm -rf build dist
+case "${1:-}" in
+--native) MODE=main ;;
+--el7) MODE=el7 ;;
+*)
+    # .deb e .rpm numa imagem Debian (ou no próprio sistema, se tiver as ferramentas); .el7.rpm no CentOS 7
+    rm -rf dist          # sem pacotes de versões anteriores misturados
+    if command -v rpmbuild >/dev/null && command -v dpkg-deb >/dev/null; then
+        "$0" --native
+    else
+        printf 'FROM debian:stable-slim\nRUN apt-get update -qq && apt-get install -y -qq rpm >/dev/null\n' \
+            | docker build -q -t zelapac-build - >/dev/null
+        tar -C . --exclude=.git --exclude=dist --exclude=build -c . \
+            | docker run -i --rm zelapac-build bash -c 'mkdir /s && tar -C /s -x && /s/build.sh --native >&2 && tar -C /s -c dist' \
+            | tar -x
+    fi
+    build_el7_image
+    tar -C . --exclude=.git --exclude=dist --exclude=build -c . \
+        | docker run -i --rm zelapac-build-el7 bash -c 'mkdir /s && tar -C /s -x && /s/build.sh --el7 >&2 && tar -C /s -c dist' \
+        | tar -x
+    echo "Gerado em dist/:"; ls dist
+    exit 0 ;;
+esac
+
+rm -rf build
+[ "$MODE" = el7 ] && rm -rf dist
 mkdir -p dist
 
 # conteúdo comum: $1=raiz $2=diretório do programa $3=módulo(s) do gerenciador $4=pasta do empacotamento
@@ -29,7 +49,7 @@ stage() {
     install -m 0644 src/zelapac.py "$root$lib/zelapac.py"
     for b in $backend; do install -m 0755 "src/$b" "$root$lib/$b"; done
     install -m 0755 packaging/common/migrate.sh "$root$lib/migrate.sh"
-    ln -s "$(realpath -m --relative-to=/usr/sbin "$lib/main.py")" "$root/usr/sbin/zelapac"
+    ln -s "../${lib#/usr/}/main.py" "$root/usr/sbin/zelapac"
     install -D -m 0600 "packaging/$pack/zelapac.conf" "$root/etc/zelapac/zelapac.conf"
     install -D -m 0644 "packaging/$pack/zelapac.service" "$root/usr/lib/systemd/system/zelapac.service"
     install -D -m 0644 packaging/common/zelapac.logrotate "$root/etc/logrotate.d/zelapac"
@@ -39,6 +59,7 @@ stage() {
     install -d -m 0750 "$root/var/lib/zelapac"
 }
 
+if [ "$MODE" = main ]; then
 # ---- .deb
 DEB=build/deb
 stage "$DEB" /usr/lib/zelapac zelapac_apt.py deb
@@ -52,6 +73,8 @@ find "$DEB" -type d -exec chmod 0755 {} +
 chmod 0750 "$DEB/var/lib/zelapac"
 dpkg-deb --root-owner-group -Zxz --build "$DEB" "dist/zelapac_$VERSION-1_all.deb" >/dev/null
 
+fi
+
 # ---- .rpm: $1=pasta de trabalho $2=módulo(s) $3=pasta do empacotamento [defines extras do rpmbuild]
 build_rpm() {
     local RPM=$PWD/$1 backend=$2 pack=$3; shift 3
@@ -63,8 +86,9 @@ build_rpm() {
         --define "_docdir /usr/share/doc" "$@" "$RPM/SPECS/zelapac.spec" >/dev/null
     cp "$RPM"/RPMS/noarch/*.rpm dist/
 }
-build_rpm build/rpm zelapac_dnf.py rpm
-# EL7 (legacy): YUM + Python 2 na coleta; digest SHA-256 e payload xz, legíveis pelo rpm 4.11
-build_rpm build/rpm-el7 "zelapac_yum.py zelapac_yum_collect.py" el7 --define "zelapac_el7 1" \
-    --define "_source_filedigest_algorithm 8" --define "_binary_filedigest_algorithm 8"
-echo "Gerado em dist/:"; ls dist
+if [ "$MODE" = main ]; then
+    build_rpm build/rpm zelapac_dnf.py rpm
+else
+    # EL7 (legacy): YUM + Python 2 na coleta
+    build_rpm build/rpm-el7 "zelapac_yum.py zelapac_yum_collect.py" el7 --define "zelapac_el7 1"
+fi
