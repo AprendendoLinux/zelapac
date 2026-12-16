@@ -1,0 +1,41 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python3 -m unittest discover -s tests/apt
+      - run: python3 -m unittest discover -s tests/dnf
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx run ruff check --isolated --select E9,F src tests site
+      - run: shellcheck -S warning build.sh tools/*.sh tests/docker/*.sh packaging/common/migrate.sh packaging/deb/p* 
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:11", "debian:12", "debian:13", "ubuntu:20.04", "ubuntu:22.04", "ubuntu:24.04", "rockylinux:8", "rockylinux:9", "almalinux:10", "oraclelinux:9"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: tests/docker/run-matrix.sh "${{ matrix.image }}"
+  systemd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tests/docker/systemd-test.sh

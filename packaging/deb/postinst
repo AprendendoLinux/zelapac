@@ -1,0 +1,31 @@
+#!/bin/sh
+set -e
+
+CONF=/etc/zelapac/zelapac.conf
+
+case "$1" in
+configure)
+    install -d -m 0750 /var/lib/zelapac
+    # só na primeira instalação
+    [ -n "$2" ] || sh /usr/lib/zelapac/migrate.sh
+    chmod 0600 "$CONF" 2>/dev/null || true
+
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        if [ -z "$2" ]; then
+            systemctl enable zelapac.service >/dev/null 2>&1 || true
+        fi
+        if /usr/bin/python3 /usr/lib/zelapac/main.py --check-config >/dev/null 2>&1; then
+            if systemctl is-enabled --quiet zelapac.service 2>/dev/null; then
+                systemctl restart zelapac.service >/dev/null 2>&1 || true
+            fi
+        else
+            echo "zelapac: configuração ainda não preenchida; o serviço NÃO foi iniciado." >&2
+            echo "zelapac: edite $CONF, valide com 'sudo zelapac --check-config'," >&2
+            echo "zelapac: teste com 'sudo zelapac --test-notify' e inicie com 'sudo systemctl restart zelapac'." >&2
+        fi
+    fi
+    ;;
+esac
+
+exit 0

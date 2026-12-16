@@ -1,0 +1,105 @@
+#!/bin/bash
+# Roda DENTRO do contêiner. /work = raiz do repositório, com dist/ já construído e tests/docker/old/ baixado.
+set -euo pipefail
+. /work/tests/docker/lib.sh
+. /etc/os-release; echo "=== $PRETTY_NAME | $(python3 --version 2>&1 || true) ==="
+OLD=/work/tests/docker/old
+if [ $FAM = apt ]; then
+    NEW=$(ls /work/dist/zelapac_*_all.deb); PLUS=apt-monitor-plus; CLASSIC=apt-monitor; NAME=apt-monitor
+    PLUS_FILE=$(ls $OLD/apt-monitor-plus_*.deb); CLASSIC_FILE=$(ls $OLD/apt-monitor_*.deb)
+else
+    NEW=$(ls /work/dist/zelapac-*.noarch.rpm); PLUS=dnf-monitor-plus; CLASSIC=dnf-monitor; NAME=dnf-monitor
+    PLUS_FILE=$(ls $OLD/dnf-monitor-plus-*.rpm); CLASSIC_FILE=$(ls $OLD/dnf-monitor-1*.rpm)
+fi
+CONF=/etc/zelapac/zelapac.conf
+
+step "Dependências e repositórios locais de teste"
+if [ $FAM = apt ]; then
+    if [ "${VERSION_CODENAME:-}" = bullseye ]; then
+        printf 'deb http://archive.debian.org/debian bullseye main\ndeb http://archive.debian.org/debian-security bullseye-security main\n' > /etc/apt/sources.list
+        echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99archive; rm -f /etc/apt/sources.list.d/*
+    fi
+    apt-get update -qq >/dev/null
+    apt-get install -y -qq python3-apt apt-utils iproute2 ca-certificates dpkg-dev python3-requests tzdata >/dev/null
+    mkdir /etc/apt/disabled; mv /etc/apt/sources.list /etc/apt/disabled/ 2>/dev/null || true; mv /etc/apt/sources.list.d/* /etc/apt/disabled/ 2>/dev/null || true
+else
+    dnf -y -q install python3 python3-dnf rpm-build createrepo_c iproute tzdata >/dev/null
+    mkdir /etc/yum.repos.d/disabled; mv /etc/yum.repos.d/*.repo /etc/yum.repos.d/disabled/
+fi
+for p in demo-a demo-b demo-c; do demo $p 1.0 base; done; refresh_repo base; update_lists
+pkg_install demo-a demo-b demo-c >/dev/null
+for p in demo-a demo-b demo-c; do demo $p 2.0 upd; done; refresh_repo upd; update_lists
+python3 /work/tests/docker/mock_servers.py > /tmp/mock.out 2>&1 &
+MOCK=$!
+wait_for '[ -f /tmp/mock.json ]' 20 || { cat /tmp/mock.out; die "mock não subiu"; }
+ok "3 pacotes atualizáveis"
+
+fill_conf(){ # fill_conf <arquivo>: canais do administrador apontando para o mock
+    sed -i 's#^BOT_TOKEN=seu_bot_token_aqui#BOT_TOKEN=123456789:AAEhBP0av28dEXAMPLEexampleTOKEN_xyz12#; s/^CHAT_IDS=12345678, 87654321/CHAT_IDS=111/;
+        s#^\#API_BASE=https://api.telegram.org#API_BASE=http://127.0.0.1:8081#; s/^SMTP_SERVER=smtp.seuservidor.com/SMTP_SERVER=127.0.0.1/;
+        s/^SMTP_PORT=587/SMTP_PORT=2525/; s/^SMTP_SECURITY=auto/SMTP_SECURITY=none/; s/^SMTP_USER=alerta@seuservidor.com/SMTP_USER=/; s/^SMTP_PASS=sua_senha_segura/SMTP_PASS=/;
+        s/^SENDER_EMAIL=alerta@seuservidor.com/SENDER_EMAIL=monitor@example.com/; s/^RECIPIENT_EMAILS=admin@seuservidor.com.*/RECIPIENT_EMAILS=ops@example.com/' "$1"
+}
+client_conf(){ # as seções do cliente já existem comentadas no modelo do Plus: preenche dentro delas
+    sed -i 's/^#ADMIN_NAME=.*/ADMIN_NAME=Maria Souza/
+        /^\[ClientTelegram\]/a BOT_TOKEN=987654321:AAFclientEXAMPLEexampleTOKEN_abcd1234\nCHAT_IDS=999\nAPI_BASE=http://127.0.0.1:8081
+        /^\[ClientEmail\]/a SMTP_SERVER=127.0.0.1\nSMTP_PORT=2525\nSMTP_SECURITY=none\nSENDER_EMAIL=suporte@example.com\nRECIPIENT_EMAILS=cliente@example.com' "$1"
+}
+
+step "Versão antiga (Plus) em uso: alerta, histórico e estado"
+pkg_install "$PLUS_FILE" >/dev/null 2>&1 || die "Plus antigo não instalou"
+OC=/etc/$PLUS/$NAME.conf
+fill_conf $OC; client_conf $OC
+$PLUS --once >/tmp/old.log 2>&1 || { cat /tmp/old.log; die "Plus antigo falhou"; }
+$PLUS --report >>/tmp/old.log 2>&1 || true          # cria o history.db
+sleep 2; pkg_upgrade demo-c >/dev/null; $PLUS --report >>/tmp/old.log 2>&1 || { cat /tmp/old.log; die "relatório antigo"; }
+$PLUS --once >>/tmp/old.log 2>&1; settle
+[ -f /var/lib/$PLUS/state.json ] && [ -f /var/lib/$PLUS/history.db ] && ok "Plus antigo com estado e histórico" || { cat /tmp/old.log; die "sem dados antigos"; }
+RUNS=$(python3 -I -c "import sqlite3;print(sqlite3.connect('/var/lib/$PLUS/history.db').execute('select count(*) from runs').fetchone()[0])")
+
+step "Instala o Zelapac por cima"
+pkg_install_log "$NEW" > /tmp/migrate.log 2>&1 || { cat /tmp/migrate.log; die "instalação do Zelapac falhou"; }
+installed $PLUS && die "o Plus antigo continua instalado" || ok "pacote antigo removido pelo gerenciador"
+grep -q "migrada para $CONF" /tmp/migrate.log && ok "aviso de migração" || { cat /tmp/migrate.log; die "sem aviso"; }
+grep -q '^ADMIN_NAME=Maria Souza' $CONF && grep -q 'AAEhBP0av28d' $CONF && [ "$(grep -c '^\[Telegram\]' $CONF)" = 1 ] && [ "$(grep -c '^\[Report\]' $CONF)" = 1 ] && ok "configuração migrada, sem seções duplicadas" || { cat $CONF; die "conf"; }
+[ "$(stat -c %a $CONF)" = 600 ] && ok "conf 600" || die "modo do conf"
+[ -f /var/lib/zelapac/state.json ] && [ "$(python3 -I -c "import sqlite3;print(sqlite3.connect('/var/lib/zelapac/history.db').execute('select count(*) from runs').fetchone()[0])")" = "$RUNS" ] && [ "$RUNS" -ge 1 ] && ok "estado e histórico migrados ($RUNS execução)" || die "dados não migrados"
+grep -q '^zelapac 1\.' <<<"$(zelapac --version)" && ok "$(zelapac --version)" || die "versão"
+OUT=$(zelapac --check-config 2>&1); grep -q 'Canais ativos: telegram, email' <<<"$OUT" && grep -q 'Relatório ao cliente: telegram, email' <<<"$OUT" && ok "--check-config com os 4 canais" || die "$OUT"
+
+step "Sem alerta repetido; alerta novo e relatório com atualização real"
+N=$(num "len(d['telegram'])")
+zelapac --once >/tmp/once.log 2>&1 || { cat /tmp/once.log; die "--once"; }; settle
+[ "$(num "len(d['telegram'])")" = "$N" ] && ok "pendências já avisadas não se repetem" || { cat /tmp/once.log; die "repetiu alerta"; }
+sleep 2; pkg_upgrade demo-a >/dev/null
+zelapac --report >/tmp/report.log 2>&1 || { cat /tmp/report.log; die "--report"; }; settle
+expect "cliente recebe: 1 atualização, 1 pacote com sucesso" "any(m['body']['chat_id']=='999' and 'Maria Souza atualizou o servidor 1 vez' in m['body']['text'] and 'Com sucesso: <b>1</b>' in m['body']['text'] for m in d['telegram'][$N:])"
+expect "e-mail ao cliente cita demo-a, com a marca nova" "any(e['to']=='cliente@example.com' and 'demo-a' in e['text/html'] and 'Zelapac' in e['text/html'] for e in d['email'])"
+N=$(num "len(d['telegram'])"); zelapac --test-notify >/dev/null 2>&1 || die "--test-notify"; settle
+expect "teste: admin e cliente" "len(d['telegram'])==$N+2"
+
+step "Daemon: detecta atualização nova sem esperar o intervalo"
+zelapac > /tmp/daemon.log 2>&1 & DPID=$!
+sleep 8; N=$(num "len(d['telegram'])")
+demo demo-a 3.0 upd; refresh_repo upd; update_lists
+wait_for "[ \$(num \"len(d['telegram'])\") -gt $N ]" 150 || { cat /tmp/daemon.log; die "sem alerta imediato"; }
+grep -q 'mudou as listas/pacotes' /tmp/daemon.log && ok "alerta imediato" || { cat /tmp/daemon.log; die "não foi pela detecção"; }
+expect "o alerta cita demo-a 3.0 e o comando do $FAM" "any('demo-a' in e.get('text/plain','') and '3.0' in e.get('text/plain','') and '$FAM upgrade' in e.get('text/html','') for e in d['email'])"
+kill -TERM $DPID; wait $DPID && ok "SIGTERM limpo" || die "saída do daemon"
+
+step "Remoção"
+pkg_remove zelapac >/dev/null 2>&1
+[ ! -e /usr/sbin/zelapac ] && ok "removido" || die "sobrou"
+if [ $FAM = apt ]; then [ ! -e /etc/zelapac ] && [ ! -e /var/lib/zelapac ] && ok "purge limpo" || die "sobras"; fi
+rm -rf /etc/zelapac "/etc/${PLUS:?}" "/etc/${CLASSIC:?}" "/var/lib/${PLUS:?}" "/var/lib/${CLASSIC:?}"
+
+step "Migração a partir do clássico"
+pkg_install "$CLASSIC_FILE" >/dev/null 2>&1 || die "clássico não instalou"
+OC=/etc/$CLASSIC/$NAME.conf
+sed -i 's/^BOT_TOKEN=.*/BOT_TOKEN=111111111:AAEclassicEXAMPLEexampleTOKEN_abcd1/; s/^CHAT_IDS=.*/CHAT_IDS=111/; s/^CHECK_INTERVAL_HOURS=.*/CHECK_INTERVAL_HOURS=2/' $OC
+pkg_install_log "$NEW" > /tmp/migrate2.log 2>&1 || { cat /tmp/migrate2.log; die "instalação sobre o clássico"; }
+installed $CLASSIC && die "clássico continua" || ok "clássico removido"
+grep -q '^CHECK_INTERVAL_HOURS=2' $CONF && grep -q 'AAEclassic' $CONF && [ "$(grep -c '^\[Report\]' $CONF)" = 1 ] && ok "conf do clássico copiada + seções do cliente" || { cat /tmp/migrate2.log; cat $CONF; die "conf"; }
+zelapac --check-config >/dev/null 2>&1 && ok "configuração válida" || die "inválida"
+kill $MOCK 2>/dev/null || true
+echo; echo "✅ $PRETTY_NAME: tudo OK"

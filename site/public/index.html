@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zelapac — zela pelos pacotes do seu servidor</title>
+<meta name="description" content="Alertas de atualização na hora e relatório diário ao cliente, para Debian, Ubuntu, RHEL e derivados.">
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap">
+<a class="brand" href="./"><img src="img/logo.svg" alt=""><span>Zela<b>pac</b></span></a>
+<nav><a href="./#instalar">Instalar</a><a href="./#emails">E-mails</a><a href="manual.html">Manual</a><a href="https://github.com/AprendendoLinux/zelapac" target="_blank" rel="noopener noreferrer">GitHub</a></nav>
+</div></header>
+<main>
+<div class="hero"><div class="wrap">
+<div>
+<h1>Zela pelos <em>pacotes</em> do seu servidor</h1>
+<p>Avisa o administrador assim que surge uma atualização e presta contas ao cliente uma vez por dia. Um único programa para <strong>APT</strong> e <strong>DNF</strong>, instalado e atualizado pelo próprio gerenciador de pacotes.</p>
+<a class="btn main" href="#instalar">Instalar agora</a><a class="btn" href="manual.html">Ler o manual</a><a class="btn" href="https://github.com/AprendendoLinux/zelapac" target="_blank" rel="noopener noreferrer">Ver no GitHub</a>
+</div>
+<div><img src="img/logo.svg" alt="Logotipo do Zelapac: uma caixa de pacote com um olho atento"></div>
+</div></div>
+
+<section><div class="wrap">
+<h2>O que ele faz</h2><p class="lead">Dois públicos, duas conversas diferentes.</p>
+<div class="grid">
+<div class="card"><div class="ico">🚨</div><h3>Alerta imediato</h3><p>Cerca de um minuto depois que o APT ou o DNF enxerga uma atualização, o administrador recebe no Telegram e/ou e-mail, com kernel e segurança em destaque.</p></div>
+<div class="card"><div class="ico">📋</div><h3>Relatório ao cliente</h3><p>Uma vez por dia: quantas vezes o servidor foi atualizado e quantos pacotes, com sucesso e com falha.</p></div>
+<div class="card"><div class="ico">⏳</div><h3>Pendência antiga</h3><p>Pacote parado há mais de 3 dias? O cliente recebe a lista e a sugestão de falar com o administrador, sem citar nomes.</p></div>
+<div class="card"><div class="ico">🔁</div><h3>Reinício pendente</h3><p>Avisa quando o servidor precisa reiniciar para concluir as atualizações.</p></div>
+<div class="card"><div class="ico">🧠</div><h3>Sem repetição</h3><p>Guarda o que já avisou. Reiniciar o serviço ou o servidor não manda o mesmo alerta outra vez.</p></div>
+<div class="card"><div class="ico">🔒</div><h3>Cuidado com segredos</h3><p>Configuração só para o root, tokens fora dos logs e serviço do systemd com restrições.</p></div>
+</div>
+</div></section>
+
+<section id="instalar"><div class="wrap">
+<h2>Instalar</h2><p class="lead">Adicione o repositório uma vez. Depois, atualizar é o <code>apt upgrade</code> ou o <code>dnf upgrade</code> de sempre. Pacotes e índices são assinados e vêm do <a href="https://github.com/AprendendoLinux/zelapac/tree/repo" target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
+<div class="two">
+<div class="card"><h3>Debian · Ubuntu</h3><p>Debian 11+ e Ubuntu 20.04+</p><pre>sudo curl -fsSL https://raw.githubusercontent.com/AprendendoLinux/zelapac/repo/zelapac.gpg -o /usr/share/keyrings/zelapac.gpg
+echo "deb [signed-by=/usr/share/keyrings/zelapac.gpg] https://raw.githubusercontent.com/AprendendoLinux/zelapac/repo/apt ./" | sudo tee /etc/apt/sources.list.d/zelapac.list
+sudo apt update
+sudo apt install zelapac</pre></div>
+<div class="card"><h3>RHEL · Rocky · Alma · Oracle</h3><p>Versões 8, 9 e 10 (no EL, <code>yum</code> é o próprio <code>dnf</code>)</p><pre>sudo curl -fsSL https://raw.githubusercontent.com/AprendendoLinux/zelapac/repo/rpm/zelapac.repo -o /etc/yum.repos.d/zelapac.repo
+sudo dnf install zelapac</pre></div>
+</div>
+<p>Depois, configure e teste:</p>
+<pre>sudo nano /etc/zelapac/zelapac.conf
+sudo zelapac --check-config
+sudo zelapac --test-notify
+sudo systemctl restart zelapac</pre>
+<div class="note"><strong>Já usa o APT Monitor ou o DNF Monitor?</strong> Basta instalar o Zelapac: ele substitui o pacote antigo e leva junto a configuração, o estado e o histórico. <a href="manual.html#migrar">Como funciona</a>.</div>
+</div></section>
+
+<section id="emails"><div class="wrap">
+<h2>Como as mensagens chegam</h2><p class="lead">E-mails pensados para o computador e para o celular. Clique para ver inteiro. Os dados abaixo são de exemplo.</p>
+<div class="shots">
+<figure class="shot"><a href="img/email-admin-critico.png"><div class="v"><img src="img/email-admin-critico.png" alt="E-mail de alerta crítico ao administrador" loading="lazy"></div></a><figcaption>Administrador: alerta na hora</figcaption></figure>
+<figure class="shot"><a href="img/email-cliente.png"><div class="v"><img src="img/email-cliente.png" alt="E-mail do relatório diário ao cliente" loading="lazy"></div></a><figcaption>Cliente: relatório do dia</figcaption></figure>
+<figure class="shot"><a href="img/email-cliente-pendencias.png"><div class="v"><img src="img/email-cliente-pendencias.png" alt="E-mail de pendências antigas ao cliente" loading="lazy"></div></a><figcaption>Cliente: pendências antigas</figcaption></figure>
+</div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+<p>Código-fonte, pacotes e versões: <a href="https://github.com/AprendendoLinux/zelapac" target="_blank" rel="noopener noreferrer">github.com/AprendendoLinux/zelapac</a> · Licença GPL-3.0-or-later</p>
+<p>Zelapac - Versão 1.0.0 - Desenvolvido por <a href="https://henrique.tec.br" target="_blank" rel="noopener noreferrer">Henrique Fagundes</a></p>
+</div></footer>
+<script src="app.js"></script>
+</body>
+</html>

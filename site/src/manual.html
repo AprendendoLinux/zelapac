@@ -1,0 +1,139 @@
+<main class="wrap doc">
+<aside class="toc">
+<a href="#instalacao">Instalação</a><a href="#configuracao">Configuração</a><a href="#telegram">Telegram</a><a href="#email">E-mail</a><a href="#cliente">Relatório ao cliente</a><a href="#uso">Uso diário</a><a href="#chaves">Todas as chaves</a><a href="#funciona">Como funciona</a><a href="#migrar">Migração</a><a href="#problemas">Solução de problemas</a><a href="#atualizar">Atualizar e remover</a>
+</aside>
+<article>
+<h2 id="instalacao">Instalação</h2>
+<p>Requisitos: Python 3.6 ou mais novo, systemd e acesso de root. Sistemas testados: Debian 11, 12 e 13, Ubuntu 20.04, 22.04 e 24.04, Rocky Linux 8 e 9, AlmaLinux 10 e Oracle Linux 9. RHEL e CentOS Stream devem funcionar, mas não foram testados.</p>
+<h3>Debian e Ubuntu</h3><p>Se o <code>curl</code> não estiver instalado: <code>sudo apt install curl</code>.</p><pre>@APT@</pre>
+<h3>RHEL e derivados</h3><pre>@DNF@</pre>
+<p>Na primeira instalação o <code>dnf</code> pede para importar a chave do repositório. Aceite.</p>
+<div class="note">O serviço só inicia quando a configuração é válida. Com os valores de exemplo ele fica parado, o que é esperado.</div>
+
+<h2 id="configuracao">Configuração</h2>
+<p>Tudo fica em <code>/etc/zelapac/zelapac.conf</code> (modo 0600). Cada chave vem comentada no próprio arquivo. O mínimo é um canal do administrador:</p>
+<pre>[Telegram]
+BOT_TOKEN=123456789:AAExExemploDeTokenDoBot
+CHAT_IDS=12345678
+
+[Email]
+SMTP_SERVER=smtp.exemplo.com
+SMTP_PORT=587
+SMTP_USER=alerta@exemplo.com
+SMTP_PASS=sua-senha
+RECIPIENT_EMAILS=analista@exemplo.com</pre>
+<p>Há um <a href="@REPO@/blob/main/docs/exemplo-configuracao.md" target="_blank" rel="noopener noreferrer">exemplo completo, com os quatro canais, no GitHub</a>. Depois de editar:</p>
+<pre>sudo zelapac --check-config
+sudo systemctl reload zelapac</pre>
+
+<h2 id="telegram">Telegram</h2>
+<ol>
+<li>No Telegram, abra o <strong>@BotFather</strong>, envie <code>/newbot</code> e guarde o token.</li>
+<li>Envie <code>/start</code> ao seu bot (um bot não inicia conversa). Para grupo, adicione o bot e mande uma mensagem.</li>
+<li>Descubra o ID do chat:
+<pre>curl -s "https://api.telegram.org/bot&lt;SEU_TOKEN&gt;/getUpdates"</pre>
+O número em <code>"chat":{"id":…}</code> vai em <code>CHAT_IDS</code>. Grupos têm ID negativo.</li>
+</ol>
+
+<h2 id="email">E-mail</h2>
+<div class="scroll"><table><tr><th>Cenário</th><th>Porta</th><th><code>SMTP_SECURITY</code></th></tr>
+<tr><td>Provedor com STARTTLS</td><td>587</td><td><code>auto</code></td></tr>
+<tr><td>Provedor com SSL</td><td>465</td><td><code>auto</code> ou <code>ssl</code></td></tr>
+<tr><td>Relay local confiável, sem senha</td><td>25 ou 2525</td><td><code>none</code>, com <code>SMTP_USER</code> vazio</td></tr></table></div>
+<p>Com <code>auto</code>, o Zelapac se recusa a enviar senha sem criptografia. No Gmail, use uma senha de app.</p>
+
+<h2 id="cliente">Relatório ao cliente</h2>
+<p>O cliente <strong>não recebe alertas</strong>: recebe um relatório por dia. Use um bot e destinatários <strong>diferentes</strong> dos do administrador.</p>
+<pre>[Report]
+ADMIN_NAME=Maria Souza
+REPORT_TIME=22:30
+REPORT_TIMEZONE=America/Sao_Paulo
+PENDING_ALERT_DAYS=3
+
+[ClientTelegram]
+BOT_TOKEN=987654321:AAFxExemploDeTokenDoCliente
+CHAT_IDS=-1009876543210
+
+[ClientEmail]
+SMTP_SERVER=smtp.exemplo.com
+SMTP_PORT=587
+SMTP_USER=alerta@exemplo.com
+SMTP_PASS=sua-senha
+RECIPIENT_EMAILS=cliente@empresa.exemplo.com</pre>
+<p>Teste antes de valer:</p>
+<pre>sudo zelapac --test-notify
+sudo zelapac --report --dry-run</pre>
+<ul>
+<li>Só há relatório se houve atualização desde o último ou se existe pendência antiga. Para receber todo dia, use <code>SEND_EMPTY=true</code>.</li>
+<li>Atualização feita depois do horário entra no relatório do dia seguinte.</li>
+<li>Atualizações automáticas (<code>unattended-upgrades</code>, <code>dnf-automatic</code>) não contam como trabalho do administrador.</li>
+<li>O cliente nunca vê os IPs do servidor. Com <code>PACKAGE_LIST=false</code>, também não vê a lista de pacotes.</li>
+</ul>
+
+<h2 id="uso">Uso diário</h2>
+<div class="scroll"><table><tr><th>Comando</th><th>Para quê</th></tr>
+<tr><td><code>sudo zelapac --check-config</code></td><td>Valida a configuração e mostra os canais ativos.</td></tr>
+<tr><td><code>sudo zelapac --test-notify</code></td><td>Envia uma mensagem de teste a todos os canais.</td></tr>
+<tr><td><code>sudo zelapac --once</code></td><td>Faz uma checagem agora.</td></tr>
+<tr><td><code>sudo zelapac --dry-run</code></td><td>Mostra o que seria enviado, sem enviar.</td></tr>
+<tr><td><code>sudo zelapac --report</code></td><td>Envia o relatório do cliente agora.</td></tr>
+<tr><td><code>systemctl status zelapac</code></td><td>Estado do serviço.</td></tr>
+<tr><td><code>sudo journalctl -u zelapac -n 50</code></td><td>Últimas mensagens do log.</td></tr></table></div>
+
+<h2 id="chaves">Todas as chaves</h2>
+<div class="scroll"><table><tr><th>Seção e chave</th><th>Padrão</th><th>O que faz</th></tr>
+<tr><td><code>[Telegram] BOT_TOKEN, CHAT_IDS</code></td><td>vazio</td><td>Bot e chats do administrador.</td></tr>
+<tr><td><code>[Email] SMTP_*, SENDER_*, RECIPIENT_EMAILS</code></td><td>vazio</td><td>E-mail do administrador.</td></tr>
+<tr><td><code>[Monitor] CHECK_INTERVAL_HOURS</code></td><td>4</td><td>Intervalo da checagem completa.</td></tr>
+<tr><td><code>[Monitor] REMINDER_DAYS</code></td><td>0</td><td>Repete o alerta a cada N dias (0 = nunca).</td></tr>
+<tr><td><code>[Monitor] NOTIFY_ON_CLEAR</code></td><td>false</td><td>Avisa quando não há mais pendências.</td></tr>
+<tr><td><code>[Monitor] UPDATE_CACHE</code></td><td>true</td><td>Atualiza as listas de pacotes a cada checagem.</td></tr>
+<tr><td><code>[Monitor] IGNORE_INTERFACES</code></td><td>lo, docker*…</td><td>Interfaces fora da lista de IPs.</td></tr>
+<tr><td><code>[Monitor] SKIP_BROKEN_REPOS</code></td><td>true</td><td>Só DNF: ignora repositório fora do ar.</td></tr>
+<tr><td><code>[Monitor] LOAD_DNF_PLUGINS</code></td><td>true</td><td>Só DNF: respeita versionlock e afins.</td></tr>
+<tr><td><code>[Monitor] COLLECT_TIMEOUT_MINUTES</code></td><td>15</td><td>Só DNF: tempo máximo da consulta.</td></tr>
+<tr><td><code>[Report] ADMIN_NAME</code></td><td>vazio</td><td>Nome no relatório. Vazio: "A equipe técnica".</td></tr>
+<tr><td><code>[Report] REPORT_TIME, REPORT_TIMEZONE</code></td><td>22:30, America/Sao_Paulo</td><td>Quando o relatório sai.</td></tr>
+<tr><td><code>[Report] PENDING_ALERT_DAYS</code></td><td>3</td><td>Dias até virar pendência antiga (0 desliga).</td></tr>
+<tr><td><code>[Report] SEND_EMPTY</code></td><td>false</td><td>Envia mesmo sem novidade.</td></tr>
+<tr><td><code>[Report] PACKAGE_LIST</code></td><td>true</td><td>Tabela de pacotes no e-mail.</td></tr>
+<tr><td><code>[ClientTelegram]</code>, <code>[ClientEmail]</code></td><td>vazio</td><td>Canais do cliente.</td></tr></table></div>
+
+<h2 id="funciona">Como funciona</h2>
+<ul>
+<li><strong>APT:</strong> consulta o <code>python3-apt</code>; pacotes em <em>hold</em> são ignorados. O que foi atualizado vem de <code>/var/log/apt/history.log</code> e o resultado de cada pacote, do <code>dpkg.log</code>.</li>
+<li><strong>DNF:</strong> consulta o próprio resolvedor do DNF; o histórico vem de <code>/var/lib/dnf/history.sqlite</code>.</li>
+<li><strong>Detecção imediata:</strong> observa as listas de pacotes e o banco instalado, e refaz a checagem quando mudam.</li>
+<li><strong>Dados:</strong> <code>/var/lib/zelapac/</code> guarda o estado e o histórico (SQLite). Log em <code>/var/log/zelapac.log</code>.</li>
+</ul>
+
+<h2 id="migrar">Migração do APT Monitor e do DNF Monitor</h2>
+<p>Instale o <code>zelapac</code> pelos comandos acima. O gerenciador remove o pacote antigo (<code>apt-monitor</code>, <code>apt-monitor-plus</code>, <code>dnf-monitor</code> ou <code>dnf-monitor-plus</code>) e a instalação leva:</p>
+<ul>
+<li>a configuração para <code>/etc/zelapac/zelapac.conf</code> (o remetente "APT/DNF Monitor" passa a ser "Zelapac");</li>
+<li>o estado, para não repetir alertas já enviados;</li>
+<li>o histórico, nas edições Plus.</li>
+</ul>
+<p>Confira com <code>sudo zelapac --check-config</code> e <code>systemctl status zelapac</code>. Os arquivos antigos ficam guardados. Depois de conferir, você pode apagá-los; eles contêm tokens.</p>
+
+<h2 id="problemas">Solução de problemas</h2>
+<div class="scroll"><table><tr><th>Sintoma</th><th>O que fazer</th></tr>
+<tr><td>Serviço não inicia (código 78)</td><td>Nenhum canal de administrador válido. Rode <code>--check-config</code> e leia a mensagem.</td></tr>
+<tr><td>Nenhum alerta</td><td>Confira se há pendências (<code>apt list --upgradable</code> ou <code>dnf check-update</code>). Só há novo alerta quando surge pacote ou versão nova.</td></tr>
+<tr><td>Telegram 401</td><td>Token errado ou revogado.</td></tr>
+<tr><td>Telegram 400 <em>chat not found</em></td><td>ID errado, ou a pessoa não enviou <code>/start</code> ao bot.</td></tr>
+<tr><td>E-mail recusa enviar a senha</td><td>Servidor sem STARTTLS. Use a porta 465, ou <code>none</code> sem usuário num relay local.</td></tr>
+<tr><td>Cliente não recebeu</td><td><code>--check-config</code> deve listar os canais do cliente. Sem atualização nem pendência antiga, nada é enviado.</td></tr>
+<tr><td>Recomeçar o histórico</td><td>Pare o serviço, apague <code>/var/lib/zelapac/history.db</code> e inicie de novo.</td></tr></table></div>
+
+<h2 id="atualizar">Atualizar e remover</h2>
+<pre># Debian e Ubuntu
+sudo apt update &amp;&amp; sudo apt install --only-upgrade zelapac
+sudo apt remove zelapac      # mantém a configuração (purge apaga tudo)
+
+# RHEL e derivados
+sudo dnf upgrade zelapac
+sudo dnf remove zelapac      # apaga estado, histórico e log</pre>
+<p>Encontrou um problema? <a href="@REPO@/issues" target="_blank" rel="noopener noreferrer">Abra uma issue no GitHub</a>.</p>
+</article>
+</main>

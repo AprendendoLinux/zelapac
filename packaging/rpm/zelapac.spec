@@ -1,0 +1,89 @@
+# Compressão xz: legível por qualquer rpm do EL8 em diante.
+%global _binary_payload w9.xzdio
+
+Name:           zelapac
+Version:        @VERSION@
+Release:        1
+Summary:        Zela pelos pacotes do servidor: alertas e relatório diário ao cliente
+BuildArch:      noarch
+License:        GPL-3.0-or-later
+URL:            https://zelapac.henrique.tec.br
+
+Requires:       python3 >= 3.6
+Requires:       python3-dnf
+Requires:       tzdata
+Recommends:     dnf-utils
+Recommends:     iproute
+Obsoletes:      dnf-monitor
+Obsoletes:      dnf-monitor-plus
+
+%description
+Avisa os administradores, na hora, por Telegram e/ou e-mail quando há
+atualizações pendentes, destacando kernel e segurança, e envia ao cliente um
+relatório diário do que foi atualizado, além de avisar sobre pendências
+antigas. Substitui o DNF Monitor e migra a configuração dele.
+
+%prep
+%build
+
+%install
+cp -a %{_sourcedir}/root/. %{buildroot}/
+
+%post
+if [ "$1" -eq 1 ]; then
+    sh %{_libexecdir}/zelapac/migrate.sh
+fi
+chmod 0600 %{_sysconfdir}/zelapac/zelapac.conf 2>/dev/null || :
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || :
+    if [ "$1" -eq 1 ]; then
+        systemctl enable zelapac.service >/dev/null 2>&1 || :
+    fi
+    if /usr/bin/python3 %{_libexecdir}/zelapac/main.py --check-config >/dev/null 2>&1; then
+        if [ "$1" -eq 1 ]; then
+            systemctl start zelapac.service >/dev/null 2>&1 || :
+        else
+            systemctl try-restart zelapac.service >/dev/null 2>&1 || :
+        fi
+    else
+        echo "zelapac: configuração ainda não preenchida; o serviço NÃO foi iniciado." >&2
+        echo "zelapac: edite /etc/zelapac/zelapac.conf, valide com 'sudo zelapac --check-config'," >&2
+        echo "zelapac: teste com 'sudo zelapac --test-notify' e inicie com 'sudo systemctl restart zelapac'." >&2
+    fi
+fi
+exit 0
+
+%preun
+if [ "$1" -eq 0 ] && [ -d /run/systemd/system ]; then
+    systemctl stop zelapac.service >/dev/null 2>&1 || :
+    systemctl disable zelapac.service >/dev/null 2>&1 || :
+fi
+exit 0
+
+%postun
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || :
+fi
+if [ "$1" -eq 0 ]; then
+    rm -rf %{_localstatedir}/lib/zelapac
+    rm -f %{_localstatedir}/log/zelapac.log %{_localstatedir}/log/zelapac.log-*
+fi
+exit 0
+
+%posttrans
+rmdir /opt/dnf-monitor 2>/dev/null || :
+
+%files
+%{_libexecdir}/zelapac
+%{_sbindir}/zelapac
+/usr/lib/systemd/system/zelapac.service
+%dir %{_sysconfdir}/zelapac
+%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/zelapac/zelapac.conf
+%config(noreplace) %{_sysconfdir}/logrotate.d/zelapac
+%dir %attr(0750,root,root) %{_localstatedir}/lib/zelapac
+%{_mandir}/man8/zelapac.8*
+%{_docdir}/zelapac
+
+%changelog
+* Wed Dec 16 2026 Henrique Fagundes <henrique@henrique.tec.br> - @VERSION@-1
+- Primeira versão do Zelapac: APT Monitor Plus e DNF Monitor Plus num só projeto.

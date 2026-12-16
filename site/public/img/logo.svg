@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Zelapac">
+  <defs>
+    <linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
+    <linearGradient id="l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14b8a6"/><stop offset="1" stop-color="#0f766e"/></linearGradient>
+    <linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f766e"/><stop offset="1" stop-color="#115e59"/></linearGradient>
+  </defs>
+  <path d="M64 8 116 36 64 64 12 36Z" fill="url(#t)"/>
+  <path d="M12 36 64 64v56L12 92Z" fill="url(#l)"/>
+  <path d="M116 36 64 64v56l52-28Z" fill="url(#r)"/>
+  <path d="M38 22 90 50v17l-9-4-6 6V42L29 27Z" fill="#fff7e6" opacity=".9"/>
+  <g transform="matrix(1 .54 0 1 38 78)">
+    <path d="M-19 0C-10-14 10-14 19 0C10 14-10 14-19 0Z" fill="#fff"/>
+    <circle r="7.5" fill="#0b2b2a"/><circle cx="2.6" cy="-2.6" r="2.4" fill="#fff"/>
+  </g>
+</svg>
