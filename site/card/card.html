@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Space+Grotesk:wght@700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+*{margin:0;box-sizing:border-box}
+body{width:1200px;height:630px;overflow:hidden;font-family:Inter,sans-serif;color:#e8f5f2;
+ background:radial-gradient(900px 520px at 92% 8%,#14b8a640,transparent 60%),radial-gradient(700px 420px at 0% 100%,#f59e0b2e,transparent 60%),linear-gradient(135deg,#06201e,#0b2b2a 55%,#071413)}
+.grid{position:absolute;inset:0;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:48px 48px}
+.wrap{position:relative;display:flex;align-items:center;height:100%;padding:0 80px;gap:56px}
+.txt{flex:1}
+.brand{font:700 96px/1 'Space Grotesk';letter-spacing:-2px;margin-bottom:22px}
+.brand b{color:#f59e0b}
+h1{font:700 44px/1.18 Inter;letter-spacing:-.5px;margin-bottom:22px;color:#fff}
+h1 em{font-style:normal;color:#2dd4bf}
+p{font:500 25px/1.45 Inter;color:#b6d3cf;margin-bottom:34px;max-width:640px}
+.tags{display:flex;gap:12px;flex-wrap:wrap}
+.tag{font:500 21px 'JetBrains Mono';padding:9px 18px;border-radius:12px;background:#ffffff12;border:1px solid #ffffff26;color:#d7fbe8}
+.logo{width:330px;height:330px;filter:drop-shadow(0 30px 50px #14b8a655)}
+.bar{position:absolute;left:0;right:0;bottom:0;height:8px;background:linear-gradient(90deg,#14b8a6,#f59e0b)}
+</style></head><body><div class="grid"></div>
+<div class="wrap">
+ <div class="txt">
+  <div class="brand">Zela<b>pac</b></div>
+  <h1>Zela pelos <em>pacotes</em> do seu servidor</h1>
+  <p>Alerta o administrador na hora e envia ao cliente um relatório diário das atualizações.</p>
+  <div class="tags"><span class="tag">apt</span><span class="tag">dnf</span><span class="tag">yum</span><span class="tag">Telegram</span><span class="tag">e-mail</span></div>
+ </div>
+ <img class="logo" src="logo.svg" alt="">
+</div><div class="bar"></div></body></html>
