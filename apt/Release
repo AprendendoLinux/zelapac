@@ -1,16 +1,16 @@
 Acquire-By-Hash: yes
-Date: Wed, 16 Dec 2026 14:17:34 +0000
+Date: Wed, 16 Dec 2026 19:05:52 +0000
 Label: Zelapac
 Origin: Zelapac
 MD5Sum:
- a459ae8661a6a9fdd19d777cc5cedb81             1119 Packages
- 03c3285f444d5a08f6079b75efe3f552              739 Packages.gz
+ 33eaef65ab51e9eb2078dcd2a9b8f328             2238 Packages
+ 1ecd35e4cfaa332a286bec3cb1ea4d17              941 Packages.gz
 SHA1:
- ca1b5ab5387408e61bbf8ab5792bf41859745a07             1119 Packages
- 55ffc8399542669b59352f5f84a11fd0382064d9              739 Packages.gz
+ 88d23b2deb55c5612e369cf6ed1029ba7d4a78cb             2238 Packages
+ 57b71eabc3514ef80c702cb69db7fb489f2c0526              941 Packages.gz
 SHA256:
- 0ad12147d82211806d5b8b298b4e4a64950f93c89c5ca1ac046081f8e6480de1             1119 Packages
- 8679571993a93d58d6184a0bd8371b6f9f2825e8bcde103652fac6d0d9788a12              739 Packages.gz
+ ba344e20608214e0131b709cfe4e7c905604dc9a210a35a141ef414887c05d1c             2238 Packages
+ 6e5527727955e83c4e623e40a53d1e271b179303a8bc86b9da4b83ac9535b30a              941 Packages.gz
 SHA512:
- 55550d34bdd7a3d840fe1159a47ae497fd39086a55a36a6142874f0b0cf8b62ca1be2f2e8ec3f99f110c4beab79d9daaf5a5bd5c8b388ecf2c2774be130e0f05             1119 Packages
- 5a36f656eadc50ca4b425e879e5e25b2e1aa34feb3e4470f9c2af7eaca3797c1aafb4cf14023969afcbf7a9c51d60edbebeb3af30f939661dcb782960d02147d              739 Packages.gz
+ 13a38992fd15e7d70abdd23cb343684978370d45e5240f8899364059bd6d76957667fc7e3cb4cea14584952be296b30f34f318fc9deb251da530f3c87d8ebabf             2238 Packages
+ 25e4eb8bf35f6593c0968cc99d37e1993ae45edf0ca0220700d4944b704f7358760e2cb6656ce2f14ab90a56e1c86a0b52acd50591e1309476667d863950f1d7              941 Packages.gz
