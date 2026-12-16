@@ -5,16 +5,18 @@ export GNUPGHOME=/keys
 KEY=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
 [ -n "$KEY" ] || { echo "sem chave de assinatura" >&2; exit 1; }
 BASE=${BASE_URL:?}
-mkdir -p /repo/apt /repo/rpm
+mkdir -p /repo/apt /repo/rpm /repo/el7
 gpg --export "$KEY" > /repo/zelapac.gpg
 gpg --armor --export "$KEY" > /repo/zelapac.asc
 
 # Versão publicada é imutável: pacote que já existe não é substituído.
 for f in /dist/*.deb; do [ -e "/repo/apt/${f##*/}" ] || cp "$f" /repo/apt/; done
+# O pacote legacy (.el7) fica num repositório só dele: "1.el7" > "1" e o EL8+ o pegaria por engano.
 for f in /dist/*.rpm; do
-    if [ ! -e "/repo/rpm/${f##*/}" ]; then
-        cp "$f" /repo/rpm/
-        rpmsign --define "_gpg_name $KEY" --addsign "/repo/rpm/${f##*/}" >/dev/null
+    case "$f" in *.el7.noarch.rpm) dir=/repo/el7 ;; *) dir=/repo/rpm ;; esac
+    if [ ! -e "$dir/${f##*/}" ]; then
+        cp "$f" "$dir/"
+        rpmsign --define "_gpg_name $KEY" --addsign "$dir/${f##*/}" >/dev/null
     fi
 done
 
@@ -33,18 +35,22 @@ grep -v ' by-hash/' /tmp/Release > Release
 gpg --batch --yes --local-user "$KEY" --digest-algo SHA256 --clearsign -o InRelease Release
 gpg --batch --yes --local-user "$KEY" --digest-algo SHA256 -abs -o Release.gpg Release
 
-# ---- DNF (compressão gz: lida por todo dnf do EL8 em diante)
-cd /repo/rpm
-createrepo_c -q --general-compress-type=gz .
-rm -f repodata/repomd.xml.asc
-gpg --batch --yes --local-user "$KEY" --digest-algo SHA256 --detach-sign --armor repodata/repomd.xml
-cat > zelapac.repo <<REPO
-[zelapac]
-name=Zelapac
-baseurl=$BASE/rpm
+# ---- DNF e YUM (compressão gz: lida pelo yum do EL7 e por todo dnf do EL8 em diante)
+repo() { # repo <pasta> <id> <nome>
+    cd "/repo/$1"
+    createrepo_c -q --general-compress-type=gz .
+    rm -f repodata/repomd.xml.asc
+    gpg --batch --yes --local-user "$KEY" --digest-algo SHA256 --detach-sign --armor repodata/repomd.xml
+    cat > zelapac.repo <<REPO
+[$2]
+name=$3
+baseurl=$BASE/$1
 enabled=1
 gpgcheck=1
 repo_gpgcheck=1
 gpgkey=$BASE/zelapac.asc
 metadata_expire=6h
 REPO
+}
+repo rpm zelapac Zelapac
+repo el7 zelapac "Zelapac legacy (EL7)"

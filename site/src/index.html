@@ -11,7 +11,7 @@
 <section><div class="wrap">
 <h2>O que ele faz</h2><p class="lead">Dois públicos, duas conversas diferentes.</p>
 <div class="grid">
-<div class="card"><div class="ico">🚨</div><h3>Alerta imediato</h3><p>Cerca de um minuto depois que o APT ou o DNF enxerga uma atualização, o administrador recebe no Telegram e/ou e-mail, com kernel e segurança em destaque.</p></div>
+<div class="card"><div class="ico">🚨</div><h3>Alerta imediato</h3><p>Cerca de um minuto depois que o APT, o DNF ou o YUM enxerga uma atualização, o administrador recebe no Telegram e/ou e-mail, com kernel e segurança em destaque.</p></div>
 <div class="card"><div class="ico">📋</div><h3>Relatório ao cliente</h3><p>Uma vez por dia: quantas vezes o servidor foi atualizado e quantos pacotes, com sucesso e com falha.</p></div>
 <div class="card"><div class="ico">⏳</div><h3>Pendência antiga</h3><p>Pacote parado há mais de 3 dias? O cliente recebe a lista e a sugestão de falar com o administrador, sem citar nomes.</p></div>
 <div class="card"><div class="ico">🔁</div><h3>Reinício pendente</h3><p>Avisa quando o servidor precisa reiniciar para concluir as atualizações.</p></div>
@@ -26,6 +26,7 @@
 <div class="card"><h3>Debian · Ubuntu</h3><p>Debian 11+ e Ubuntu 20.04+</p><pre>@APT@</pre></div>
 <div class="card"><h3>RHEL · Rocky · Alma · Oracle</h3><p>Versões 8, 9 e 10 (no EL, <code>yum</code> é o próprio <code>dnf</code>)</p><pre>@DNF@</pre></div>
 </div>
+<div class="card" style="margin-top:18px"><h3>CentOS 7 · RHEL 7 · Oracle Linux 7 <small>(legacy)</small></h3><p>Para servidores que ainda rodam o EL7, com o YUM antigo. Mesmos alertas, relatório e configuração; repositório próprio.</p><pre>@YUM7@</pre></div>
 <p>Depois, configure e teste:</p>
 <pre>sudo nano /etc/zelapac/zelapac.conf
 sudo zelapac --check-config

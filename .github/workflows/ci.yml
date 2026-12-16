@@ -19,6 +19,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python3 -m unittest discover -s tests/apt
       - run: python3 -m unittest discover -s tests/dnf
+      - run: python3 -m unittest discover -s tests/yum
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -30,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:11", "debian:12", "debian:13", "ubuntu:20.04", "ubuntu:22.04", "ubuntu:24.04", "rockylinux:8", "rockylinux:9", "almalinux:10", "oraclelinux:9"]
+        image: ["debian:11", "debian:12", "debian:13", "ubuntu:20.04", "ubuntu:22.04", "ubuntu:24.04", "rockylinux:8", "rockylinux:9", "almalinux:10", "oraclelinux:9", "centos:7"]
     steps:
       - uses: actions/checkout@v5
       - name: Instalação e migração

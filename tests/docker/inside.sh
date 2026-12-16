@@ -6,10 +6,10 @@ set -euo pipefail
 OLD=/work/tests/docker/old
 if [ $FAM = apt ]; then
     NEW=$(ls /work/dist/zelapac_*_all.deb); PLUS=apt-monitor-plus; CLASSIC=apt-monitor; NAME=apt-monitor
-    PLUS_FILE=$(ls $OLD/apt-monitor-plus_*.deb); CLASSIC_FILE=$(ls $OLD/apt-monitor_*.deb)
+    PLUS_FILE=$(ls $OLD/apt-monitor-plus_*.deb); CLASSIC_FILE=$(ls $OLD/apt-monitor_*.deb | sort -V | tail -1)
 else
-    NEW=$(ls /work/dist/zelapac-*.noarch.rpm); PLUS=dnf-monitor-plus; CLASSIC=dnf-monitor; NAME=dnf-monitor
-    PLUS_FILE=$(ls $OLD/dnf-monitor-plus-*.rpm); CLASSIC_FILE=$(ls $OLD/dnf-monitor-1*.rpm)
+    for f in /work/dist/zelapac-*.noarch.rpm; do case "$f" in *.el7.*) ;; *) NEW=$f ;; esac; done; PLUS=dnf-monitor-plus; CLASSIC=dnf-monitor; NAME=dnf-monitor
+    PLUS_FILE=$(ls $OLD/dnf-monitor-plus-*.rpm); CLASSIC_FILE=$(ls $OLD/dnf-monitor-1*.rpm | sort -V | tail -1)
 fi
 CONF=/etc/zelapac/zelapac.conf
 

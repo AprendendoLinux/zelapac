@@ -14,6 +14,8 @@ sudo apt update
 sudo apt install zelapac""" % (RAW, RAW)
 DNF = """sudo curl -fsSL %s/rpm/zelapac.repo -o /etc/yum.repos.d/zelapac.repo
 sudo dnf install zelapac""" % RAW
+YUM7 = """sudo curl -fsSL %s/el7/zelapac.repo -o /etc/yum.repos.d/zelapac.repo
+sudo yum install zelapac""" % RAW
 
 
 def page(name, title, description, body):
@@ -40,12 +42,12 @@ def page(name, title, description, body):
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Zelapac: zela pelos pacotes do seu servidor (APT e DNF)">
+<meta property="og:image:alt" content="Zelapac: zela pelos pacotes do seu servidor (APT, DNF e YUM)">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="%(title)s">
 <meta name="twitter:description" content="%(desc)s">
 <meta name="twitter:image" content="__ORIGEM__/img/card.jpg?v=%(version)s">
-<meta name="twitter:image:alt" content="Zelapac: zela pelos pacotes do seu servidor (APT e DNF)">
+<meta name="twitter:image:alt" content="Zelapac: zela pelos pacotes do seu servidor (APT, DNF e YUM)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@700&family=JetBrains+Mono&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -71,10 +73,10 @@ def page(name, title, description, body):
 def fill(name):
     with open(os.path.join(HERE, "src", name), encoding="utf-8") as handle:
         text = handle.read()
-    return text.replace("@APT@", APT).replace("@DNF@", DNF).replace("@REPO@", REPO).replace("@RAW@", RAW).replace("@VERSION@", VERSION)
+    return text.replace("@APT@", APT).replace("@DNF@", DNF).replace("@YUM7@", YUM7).replace("@REPO@", REPO).replace("@RAW@", RAW).replace("@VERSION@", VERSION)
 
 
 page("index.html", "Zelapac — zela pelos pacotes do seu servidor",
-     "Alertas de atualização na hora e relatório diário ao cliente, para Debian, Ubuntu, RHEL e derivados.", fill("index.html"))
+     "Alertas de atualização na hora e relatório diário ao cliente, para Debian, Ubuntu, RHEL e derivados (inclusive o CentOS 7).", fill("index.html"))
 page("manual.html", "Manual do Zelapac", "Instalação, configuração, uso e solução de problemas do Zelapac.", fill("manual.html"))
 print("site gerado (versão %s)" % VERSION)
