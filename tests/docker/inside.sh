@@ -84,6 +84,8 @@ sleep 8; N=$(num "len(d['telegram'])")
 demo demo-a 3.0 upd; refresh_repo upd; update_lists
 wait_for "[ \$(num \"len(d['telegram'])\") -gt $N ]" 150 || { cat /tmp/daemon.log; die "sem alerta imediato"; }
 grep -q 'mudou as listas/pacotes' /tmp/daemon.log && ok "alerta imediato" || { cat /tmp/daemon.log; die "não foi pela detecção"; }
+# o e-mail sai depois do Telegram: espera chegar antes de conferir
+wait_for "[ \$(num \"any('demo-a' in e.get('text/plain','') and '3.0' in e.get('text/plain','') for e in d['email'])\") = True ]" 60 || true
 expect "o alerta cita demo-a 3.0 e o comando do $FAM" "any('demo-a' in e.get('text/plain','') and '3.0' in e.get('text/plain','') and '$FAM upgrade' in e.get('text/html','') for e in d['email'])"
 kill -TERM $DPID; wait $DPID && ok "SIGTERM limpo" || die "saída do daemon"
 
