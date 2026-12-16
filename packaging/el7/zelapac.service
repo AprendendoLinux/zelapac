@@ -1,0 +1,25 @@
+[Unit]
+Description=Zelapac: alertas de atualização e relatório diário ao cliente
+Documentation=https://zelapac.henrique.tec.br
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /usr/libexec/zelapac/main.py
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=30
+# Configuração inválida (EX_CONFIG): não adianta reiniciar em loop.
+RestartPreventExitStatus=78
+
+# Hardening possível no systemd 219 do EL7 (o YUM precisa de root para atualizar os metadados)
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

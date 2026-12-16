@@ -21,6 +21,13 @@ sudo curl -fsSL https://raw.githubusercontent.com/AprendendoLinux/zelapac/repo/r
 sudo dnf install zelapac
 ```
 
+### CentOS 7, RHEL 7 e Oracle Linux 7 (legacy)
+
+```bash
+sudo curl -fsSL https://raw.githubusercontent.com/AprendendoLinux/zelapac/repo/el7/zelapac.repo -o /etc/yum.repos.d/zelapac.repo
+sudo yum install zelapac
+```
+
 Depois:
 
 ```bash
@@ -39,9 +46,9 @@ Quem usa o APT Monitor ou o DNF Monitor só precisa instalar o `zelapac`: config
 | Caminho | Conteúdo |
 |---|---|
 | `src/zelapac.py` | Núcleo comum |
-| `src/zelapac_apt.py`, `src/zelapac_dnf.py` | O que é específico de cada gerenciador |
-| `packaging/` | `.deb`, `.rpm` e a migração |
-| `tests/` | Unitários (`apt` e `dnf`), integração em contêiner, systemd e capturas dos e-mails |
+| `src/zelapac_apt.py`, `src/zelapac_dnf.py`, `src/zelapac_yum.py` | O que é específico de cada gerenciador (`zelapac_yum_collect.py`: consulta ao YUM em Python 2, no EL7) |
+| `packaging/` | `.deb`, `.rpm`, `.el7.rpm` (legacy) e a migração |
+| `tests/` | Unitários (`apt`, `dnf` e `yum`), integração em contêiner, systemd e capturas dos e-mails |
 | `tools/publish.sh` | Assina e publica os repositórios |
 | `site/` | Site e manual |
 | branch [`repo`](https://github.com/AprendendoLinux/zelapac/tree/repo) | Repositórios APT e DNF assinados (gerada, não editar) |

@@ -3,25 +3,40 @@
 
 Name:           zelapac
 Version:        @VERSION@
-Release:        1
+Release:        1%{?zelapac_el7:.el7}
 Summary:        Zela pelos pacotes do servidor: alertas e relatório diário ao cliente
 BuildArch:      noarch
 License:        GPL-3.0-or-later
 URL:            https://zelapac.henrique.tec.br
 
 Requires:       python3 >= 3.6
-Requires:       python3-dnf
 Requires:       tzdata
+%if 0%{?zelapac_el7}
+# EL7 (legacy): a consulta ao YUM roda no Python 2 do sistema; needs-restarting vem do yum-utils.
+Requires:       yum
+Requires:       python2
+Requires:       yum-utils
+Requires:       iproute
+%else
+Requires:       python3-dnf
 Recommends:     dnf-utils
 Recommends:     iproute
+%endif
 Obsoletes:      dnf-monitor
 Obsoletes:      dnf-monitor-plus
+%if 0%{?zelapac_el7}
+Provides:       zelapac-legacy = %{version}-%{release}
+%endif
 
 %description
 Avisa os administradores, na hora, por Telegram e/ou e-mail quando há
 atualizações pendentes, destacando kernel e segurança, e envia ao cliente um
 relatório diário do que foi atualizado, além de avisar sobre pendências
 antigas. Substitui o DNF Monitor e migra a configuração dele.
+%if 0%{?zelapac_el7}
+
+Edição legacy para o EL7 (CentOS 7, RHEL 7, Oracle Linux 7 e derivados), que usa o YUM.
+%endif
 
 %prep
 %build
@@ -86,4 +101,7 @@ rmdir /opt/dnf-monitor 2>/dev/null || :
 
 %changelog
 * Wed Dec 16 2026 Henrique Fagundes <henrique@henrique.tec.br> - @VERSION@-1
+- Edição legacy para o EL7 (YUM) e saída em UTF-8 com locale C.
+
+* Wed Dec 16 2026 Henrique Fagundes <henrique@henrique.tec.br> - 1.0.0-1
 - Primeira versão do Zelapac: APT Monitor Plus e DNF Monitor Plus num só projeto.

@@ -17,7 +17,7 @@ destacando kernel e segurança, lembretes e avisos de reinicialização. A checa
 (fuso \fIREPORT_TIMEZONE\fR): quantas vezes o administrador atualizou o servidor e o total de pacotes
 atualizados, com sucesso e com falha. Se algum pacote espera instalação há mais de \fIPENDING_ALERT_DAYS\fR dias,
 o relatório lista todos os pendentes e sugere contato com o administrador. Atualizações do
-unattended\-upgrades e do dnf\-automatic não entram no relatório.
+unattended\-upgrades, do dnf\-automatic e do yum\-cron não entram no relatório.
 .SH OPÇÕES
 .TP
 .BR \-c ", " \-\-config " " \fIARQUIVO\fR
@@ -75,7 +75,7 @@ Banco SQLite: atualizações feitas, resultado por pacote, pendências e relató
 .I /var/log/zelapac.log
 Log (rotacionado semanalmente).
 .TP
-.I /var/log/apt/history.log, /var/log/dpkg.log, /var/lib/dnf/history.sqlite
+.I /var/log/apt/history.log, /var/log/dpkg.log, /var/lib/dnf/history.sqlite, /var/lib/yum/history/
 Lidos para saber o que foi atualizado e se cada pacote foi instalado.
 .SH VEJA TAMBÉM
 https://zelapac.henrique.tec.br/manual.html

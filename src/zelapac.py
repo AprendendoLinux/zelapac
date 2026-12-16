@@ -5,15 +5,16 @@
 
 Avisa os administradores, na hora, quando há atualizações pendentes (Telegram e/ou e-mail) e envia ao cliente um
 relatório diário do que foi atualizado. Este módulo é o núcleo, comum ao APT e ao DNF; o que é específico de cada
-gerenciador fica em ``zelapac_apt.py`` e ``zelapac_dnf.py`` (cada pacote instala apenas o seu).
+gerenciador fica em ``zelapac_apt.py``, ``zelapac_dnf.py`` e ``zelapac_yum.py`` (cada pacote instala apenas o seu).
 
-Compatível com Python >= 3.6. Usa a biblioteca padrão mais ``python3-apt`` ou ``python3-dnf``.
+Compatível com Python >= 3.6. Usa a biblioteca padrão mais ``python3-apt``, ``python3-dnf`` ou o yum do Python 2 (EL7).
 """
 
 import argparse
 import fnmatch
 import importlib
 import html
+import io
 import json
 import logging
 import logging.handlers
@@ -38,7 +39,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 PRODUCT = "Zelapac"
 PROG = "zelapac"
 
@@ -69,12 +70,12 @@ def use_backend(module):
 
 
 def get_backend():
-    """``zelapac_apt`` ou ``zelapac_dnf``: cada pacote (.deb/.rpm) instala só um deles."""
+    """``zelapac_apt``, ``zelapac_dnf`` ou ``zelapac_yum`` (EL7): cada pacote instala só um deles."""
     if _BACKEND is None:
-        for name in ("zelapac_apt", "zelapac_dnf"):
+        for name in ("zelapac_apt", "zelapac_dnf", "zelapac_yum"):
             if os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")):
                 return use_backend(importlib.import_module(name))
-        raise ConfigProblem("Módulo do gerenciador de pacotes (zelapac_apt/zelapac_dnf) não encontrado.")
+        raise ConfigProblem("Módulo do gerenciador de pacotes (zelapac_apt/zelapac_dnf/zelapac_yum) não encontrado.")
     return _BACKEND
 
 
@@ -1807,7 +1808,21 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
+def force_utf8_output():
+    """Com locale C/POSIX o Python 3.6 (EL7, EL8) escreve em ASCII e perde as linhas com acento: força UTF-8."""
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name)
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
+        if encoding != "utf8" and hasattr(stream, "detach"):
+            try:
+                setattr(sys, name, io.TextIOWrapper(stream.detach(), encoding="utf-8", errors="replace",
+                                                    line_buffering=True))
+            except (ValueError, io.UnsupportedOperation):
+                pass
+
+
 def main(argv=None):
+    force_utf8_output()
     args = parse_args(argv)
     setup_logging(None, args.verbose)       # log mínimo até ler a configuração
     try:

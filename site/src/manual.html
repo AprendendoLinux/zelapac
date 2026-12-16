@@ -4,10 +4,13 @@
 </aside>
 <article>
 <h2 id="instalacao">Instalação</h2>
-<p>Requisitos: Python 3.6 ou mais novo, systemd e acesso de root. Sistemas testados: Debian 11, 12 e 13, Ubuntu 20.04, 22.04 e 24.04, Rocky Linux 8 e 9, AlmaLinux 10 e Oracle Linux 9. RHEL e CentOS Stream devem funcionar, mas não foram testados.</p>
+<p>Requisitos: Python 3.6 ou mais novo, systemd e acesso de root. Sistemas testados: Debian 11, 12 e 13, Ubuntu 20.04, 22.04 e 24.04, Rocky Linux 8 e 9, AlmaLinux 10, Oracle Linux 9 e CentOS 7 (edição legacy). RHEL e CentOS Stream devem funcionar, mas não foram testados.</p>
 <h3>Debian e Ubuntu</h3><p>Se o <code>curl</code> não estiver instalado: <code>sudo apt install curl</code>.</p><pre>@APT@</pre>
 <h3>RHEL e derivados</h3><pre>@DNF@</pre>
 <p>Na primeira instalação o <code>dnf</code> pede para importar a chave do repositório. Aceite.</p>
+<h3 id="el7">CentOS 7 e derivados (legacy)</h3><pre>@YUM7@</pre>
+<p>Edição para o EL7 (CentOS 7, RHEL 7, Oracle Linux 7), que ainda usa o YUM: o pacote (<code>zelapac-X.Y.Z-1.el7</code>) vem de um repositório próprio, consulta o YUM pelo Python 2 do sistema e roda o resto no Python 3.6 (<code>python3</code>, instalado como dependência). Alertas, relatório, configuração e comandos são os mesmos. O <code>dnf-monitor</code> antigo é substituído e a configuração dele é migrada.</p>
+<div class="note">O CentOS 7 saiu de suporte em 30/06/2024. Se os repositórios oficiais já não respondem, aponte o <code>/etc/yum.repos.d/</code> para o <code>vault.centos.org</code> antes de instalar.</div>
 <div class="note">O serviço só inicia quando a configuração é válida. Com os valores de exemplo ele fica parado, o que é esperado.</div>
 
 <h2 id="configuracao">Configuração</h2>
@@ -66,7 +69,7 @@ sudo zelapac --report --dry-run</pre>
 <ul>
 <li>Só há relatório se houve atualização desde o último ou se existe pendência antiga. Para receber todo dia, use <code>SEND_EMPTY=true</code>.</li>
 <li>Atualização feita depois do horário entra no relatório do dia seguinte.</li>
-<li>Atualizações automáticas (<code>unattended-upgrades</code>, <code>dnf-automatic</code>) não contam como trabalho do administrador.</li>
+<li>Atualizações automáticas (<code>unattended-upgrades</code>, <code>dnf-automatic</code>, <code>yum-cron</code>) não contam como trabalho do administrador.</li>
 <li>O cliente nunca vê os IPs do servidor. Com <code>PACKAGE_LIST=false</code>, também não vê a lista de pacotes.</li>
 </ul>
 
@@ -103,6 +106,7 @@ sudo zelapac --report --dry-run</pre>
 <ul>
 <li><strong>APT:</strong> consulta o <code>python3-apt</code>; pacotes em <em>hold</em> são ignorados. O que foi atualizado vem de <code>/var/log/apt/history.log</code> e o resultado de cada pacote, do <code>dpkg.log</code>.</li>
 <li><strong>DNF:</strong> consulta o próprio resolvedor do DNF; o histórico vem de <code>/var/lib/dnf/history.sqlite</code>.</li>
+<li><strong>YUM (EL7):</strong> consulta a API do YUM (como o <code>yum check-update</code>, respeitando exclusões e <em>versionlock</em>); o histórico vem de <code>/var/lib/yum/history/</code>. Atualizações do <code>yum-cron</code> não contam.</li>
 <li><strong>Detecção imediata:</strong> observa as listas de pacotes e o banco instalado, e refaz a checagem quando mudam.</li>
 <li><strong>Dados:</strong> <code>/var/lib/zelapac/</code> guarda o estado e o histórico (SQLite). Log em <code>/var/log/zelapac.log</code>.</li>
 </ul>
@@ -119,7 +123,7 @@ sudo zelapac --report --dry-run</pre>
 <h2 id="problemas">Solução de problemas</h2>
 <div class="scroll"><table><tr><th>Sintoma</th><th>O que fazer</th></tr>
 <tr><td>Serviço não inicia (código 78)</td><td>Nenhum canal de administrador válido. Rode <code>--check-config</code> e leia a mensagem.</td></tr>
-<tr><td>Nenhum alerta</td><td>Confira se há pendências (<code>apt list --upgradable</code> ou <code>dnf check-update</code>). Só há novo alerta quando surge pacote ou versão nova.</td></tr>
+<tr><td>Nenhum alerta</td><td>Confira se há pendências (<code>apt list --upgradable</code>, <code>dnf check-update</code> ou <code>yum check-update</code>). Só há novo alerta quando surge pacote ou versão nova.</td></tr>
 <tr><td>Telegram 401</td><td>Token errado ou revogado.</td></tr>
 <tr><td>Telegram 400 <em>chat not found</em></td><td>ID errado, ou a pessoa não enviou <code>/start</code> ao bot.</td></tr>
 <tr><td>E-mail recusa enviar a senha</td><td>Servidor sem STARTTLS. Use a porta 465, ou <code>none</code> sem usuário num relay local.</td></tr>
@@ -133,7 +137,11 @@ sudo apt remove zelapac      # mantém a configuração (purge apaga tudo)
 
 # RHEL e derivados
 sudo dnf upgrade zelapac
-sudo dnf remove zelapac      # apaga estado, histórico e log</pre>
+sudo dnf remove zelapac      # apaga estado, histórico e log
+
+# CentOS 7 e derivados (legacy)
+sudo yum update zelapac
+sudo yum remove zelapac</pre>
 <p>Encontrou um problema? <a href="@REPO@/issues" target="_blank" rel="noopener noreferrer">Abra uma issue no GitHub</a>.</p>
 </article>
 </main>

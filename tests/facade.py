@@ -20,7 +20,7 @@ class Facade(object):
         raise AttributeError(name)
 
     def Monitor(self, *args, **kwargs):
-        options = {k: kwargs.pop(k) for k in ("history_log", "verifier_factory", "history_path", "history_reader")
+        options = {k: kwargs.pop(k) for k in ("history_log", "verifier_factory", "history_path", "history_dir", "history_reader")
                    if k in kwargs}
         kwargs["backend"] = self._backend.Backend(**options)
         return zelapac.Monitor(*args, **kwargs)
