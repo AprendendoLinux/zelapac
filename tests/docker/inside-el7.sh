@@ -1,5 +1,5 @@
 #!/bin/bash
-# Roda DENTRO de um contêiner centos:7. /work = raiz do repositório, com dist/ já construído e tests/docker/old/.
+# Roda DENTRO de um contêiner centos:7. /work = raiz do repositório, com dist/ já construído.
 # Testa o pacote legacy (YUM): instalação, alerta (kernel e segurança), relatório pelo histórico do YUM,
 # detecção imediata, migração a partir do dnf-monitor e remoção.
 set -euo pipefail
@@ -50,8 +50,9 @@ fill_conf(){
 }
 
 step "Migração a partir do dnf-monitor (como no srvcn06)"
-rpm -i --nodeps /work/tests/docker/old/dnf-monitor-1.1.1-1.noarch.rpm >/dev/null 2>&1 || die "dnf-monitor não instalou"
-OC=/etc/dnf-monitor/dnf-monitor.conf; [ -f $OC ] || die "sem $OC"
+# o pacote antigo foi descartado: um pacote vazio de mesmo nome e a configuração no formato dele
+mkrpm dnf-monitor 1.1.1 /srv/old; rpm -i /srv/old/dnf-monitor-1.1.1-1.noarch.rpm || die "dnf-monitor não instalou"
+mkdir -p /etc/dnf-monitor; OC=/etc/dnf-monitor/dnf-monitor.conf
 cat > $OC <<'CONF'
 [Telegram]
 BOT_TOKEN=123456789:AAEhBP0av28dEXAMPLEexampleTOKEN_xyz12

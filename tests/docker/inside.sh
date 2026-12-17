@@ -1,16 +1,18 @@
 #!/bin/bash
-# Roda DENTRO do contêiner. /work = raiz do repositório, com dist/ já construído e tests/docker/old/ baixado.
+# Roda DENTRO do contêiner. /work = raiz do repositório, com dist/ já construído.
+# Os pacotes antigos (APT/DNF Monitor) foram descartados: a instalação antiga é simulada por um pacote vazio de mesmo
+# nome, a configuração no formato antigo e o estado/histórico gerados por tests/docker/old_monitor.py.
 set -euo pipefail
 . /work/tests/docker/lib.sh
 . /etc/os-release; echo "=== $PRETTY_NAME | $(python3 --version 2>&1 || true) ==="
-OLD=/work/tests/docker/old
 if [ $FAM = apt ]; then
-    NEW=$(ls /work/dist/zelapac_*_all.deb); PLUS=apt-monitor-plus; CLASSIC=apt-monitor; NAME=apt-monitor
-    PLUS_FILE=$(ls $OLD/apt-monitor-plus_*.deb); CLASSIC_FILE=$(ls $OLD/apt-monitor_*.deb | sort -V | tail -1)
+    NEW=$(ls /work/dist/zelapac_*_all.deb); PLUS=apt-monitor-plus; CLASSIC=apt-monitor; NAME=apt-monitor; LABEL=APT
+    TEMPLATE=/work/packaging/deb/zelapac.conf
 else
-    for f in /work/dist/zelapac-*.noarch.rpm; do case "$f" in *.el7.*) ;; *) NEW=$f ;; esac; done; PLUS=dnf-monitor-plus; CLASSIC=dnf-monitor; NAME=dnf-monitor
-    PLUS_FILE=$(ls $OLD/dnf-monitor-plus-*.rpm); CLASSIC_FILE=$(ls $OLD/dnf-monitor-1*.rpm | sort -V | tail -1)
+    for f in /work/dist/zelapac-*.noarch.rpm; do case "$f" in *.el7.*) ;; *) NEW=$f ;; esac; done; PLUS=dnf-monitor-plus; CLASSIC=dnf-monitor; NAME=dnf-monitor; LABEL=DNF
+    TEMPLATE=/work/packaging/rpm/zelapac.conf
 fi
+OLDMON="python3 /work/tests/docker/old_monitor.py"
 CONF=/etc/zelapac/zelapac.conf
 
 step "Dependências e repositórios locais de teste"
@@ -50,14 +52,26 @@ client_conf(){ # as seções do cliente já existem comentadas no modelo do Plus
         /^\[ClientEmail\]/a SMTP_SERVER=127.0.0.1\nSMTP_PORT=2525\nSMTP_SECURITY=none\nSENDER_EMAIL=suporte@example.com\nRECIPIENT_EMAILS=cliente@example.com' "$1"
 }
 
+old_install(){ # old_install <pacote> plus|classico: pacote vazio de mesmo nome e a configuração no formato antigo
+    local pkg=$1 conf=/etc/$1/$NAME.conf
+    if [ $FAM = apt ]; then mkdeb "$pkg" 1.0 /srv/old; dpkg -i "/srv/old/${pkg}_1.0_all.deb" >/dev/null; else mkrpm "$pkg" 1.0 /srv/old; rpm -i "/srv/old/$pkg-1.0-1.noarch.rpm"; fi
+    mkdir -p "/etc/$pkg"
+    if [ "$2" = plus ]; then
+        sed -e "s/^SENDER_NAME=Zelapac/SENDER_NAME=$LABEL Monitor Plus/; s/^# >>> Zelapac >>>/# >>> $LABEL Monitor Plus >>>/" \
+            -e "s#^\#LOG_FILE=.*#LOG_FILE=#; s#^\#STATE_FILE=.*#STATE_FILE=/var/lib/$pkg/state.json#; s#^\#DB_FILE=.*#DB_FILE=/var/lib/$pkg/history.db#" "$TEMPLATE" > "$conf"
+    else
+        sed -e '/^# >>> Zelapac >>>/,$d' -e "s/^SENDER_NAME=Zelapac/SENDER_NAME=$LABEL Monitor/" "$TEMPLATE" > "$conf"
+    fi
+}
+
 step "Versão antiga (Plus) em uso: alerta, histórico e estado"
-pkg_install "$PLUS_FILE" >/dev/null 2>&1 || die "Plus antigo não instalou"
+old_install $PLUS plus || die "Plus antigo não instalou"
 OC=/etc/$PLUS/$NAME.conf
 fill_conf $OC; client_conf $OC
-$PLUS --once >/tmp/old.log 2>&1 || { cat /tmp/old.log; die "Plus antigo falhou"; }
-$PLUS --report >>/tmp/old.log 2>&1 || true          # cria o history.db
-sleep 2; pkg_upgrade demo-c >/dev/null; $PLUS --report >>/tmp/old.log 2>&1 || { cat /tmp/old.log; die "relatório antigo"; }
-$PLUS --once >>/tmp/old.log 2>&1; settle
+$OLDMON -c $OC --once >/tmp/old.log 2>&1 || { cat /tmp/old.log; die "Plus antigo falhou"; }
+$OLDMON -c $OC --report >>/tmp/old.log 2>&1 || true          # cria o history.db
+sleep 2; pkg_upgrade demo-c >/dev/null; $OLDMON -c $OC --report >>/tmp/old.log 2>&1 || { cat /tmp/old.log; die "relatório antigo"; }
+$OLDMON -c $OC --once >>/tmp/old.log 2>&1; settle
 [ -f /var/lib/$PLUS/state.json ] && [ -f /var/lib/$PLUS/history.db ] && ok "Plus antigo com estado e histórico" || { cat /tmp/old.log; die "sem dados antigos"; }
 RUNS=$(python3 -I -c "import sqlite3;print(sqlite3.connect('/var/lib/$PLUS/history.db').execute('select count(*) from runs').fetchone()[0])")
 
@@ -119,7 +133,7 @@ if [ $FAM = apt ]; then [ ! -e /etc/zelapac ] && [ ! -e /var/lib/zelapac ] && ok
 rm -rf /etc/zelapac "/etc/${PLUS:?}" "/etc/${CLASSIC:?}" "/var/lib/${PLUS:?}" "/var/lib/${CLASSIC:?}"
 
 step "Migração a partir do clássico"
-pkg_install "$CLASSIC_FILE" >/dev/null 2>&1 || die "clássico não instalou"
+old_install $CLASSIC classico || die "clássico não instalou"
 OC=/etc/$CLASSIC/$NAME.conf
 sed -i 's/^BOT_TOKEN=.*/BOT_TOKEN=111111111:AAEclassicEXAMPLEexampleTOKEN_abcd1/; s/^CHAT_IDS=.*/CHAT_IDS=111/; s/^CHECK_INTERVAL_HOURS=.*/CHECK_INTERVAL_HOURS=2/' $OC
 pkg_install_log "$NEW" > /tmp/migrate2.log 2>&1 || { cat /tmp/migrate2.log; die "instalação sobre o clássico"; }
