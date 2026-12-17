@@ -89,6 +89,7 @@ sudo zelapac --report --dry-run</pre>
 <tr><td><code>[Email] SMTP_*, SENDER_*, RECIPIENT_EMAILS</code></td><td>vazio</td><td>E-mail do administrador.</td></tr>
 <tr><td><code>[Monitor] CHECK_INTERVAL_HOURS</code></td><td>4</td><td>Intervalo da checagem completa.</td></tr>
 <tr><td><code>[Monitor] REMINDER_DAYS</code></td><td>0</td><td>Repete o alerta a cada N dias (0 = nunca).</td></tr>
+<tr><td><code>[Monitor] REBOOT_REMINDER_DAYS</code></td><td>1</td><td>Enquanto o servidor precisar reiniciar, repete o aviso a cada N dias (0 = uma vez só).</td></tr>
 <tr><td><code>[Monitor] NOTIFY_ON_CLEAR</code></td><td>false</td><td>Avisa quando não há mais pendências.</td></tr>
 <tr><td><code>[Monitor] UPDATE_CACHE</code></td><td>true</td><td>Atualiza as listas de pacotes a cada checagem.</td></tr>
 <tr><td><code>[Monitor] IGNORE_INTERFACES</code></td><td>lo, docker*…</td><td>Interfaces fora da lista de IPs.</td></tr>
@@ -107,6 +108,7 @@ sudo zelapac --report --dry-run</pre>
 <li><strong>APT:</strong> consulta o <code>python3-apt</code>; pacotes em <em>hold</em> são ignorados. O que foi atualizado vem de <code>/var/log/apt/history.log</code> e o resultado de cada pacote, do <code>dpkg.log</code>.</li>
 <li><strong>DNF:</strong> consulta o próprio resolvedor do DNF; o histórico vem de <code>/var/lib/dnf/history.sqlite</code>.</li>
 <li><strong>YUM (EL7):</strong> consulta a API do YUM (como o <code>yum check-update</code>, respeitando exclusões e <em>versionlock</em>); o histórico vem de <code>/var/lib/yum/history/</code>. Atualizações do <code>yum-cron</code> não contam.</li>
+<li><strong>Reinício pendente:</strong> no DNF e no YUM, pelo <code>needs-restarting -r</code> (pacote <code>dnf-utils</code> ou <code>yum-utils</code>, instalado junto). No APT, pelo <code>/var/run/reboot-required</code> ou por kernel, <code>libc6</code>, <code>systemd</code>, <code>dbus</code> e microcode atualizados depois do boot, o mesmo critério do RHEL. O aviso se repete a cada <code>REBOOT_REMINDER_DAYS</code> até o servidor reiniciar.</li>
 <li><strong>Detecção imediata:</strong> observa as listas de pacotes e o banco instalado, e refaz a checagem quando mudam.</li>
 <li><strong>Dados:</strong> <code>/var/lib/zelapac/</code> guarda o estado e o histórico (SQLite). Log em <code>/var/log/zelapac.log</code>.</li>
 </ul>
@@ -124,6 +126,8 @@ sudo zelapac --report --dry-run</pre>
 <div class="scroll"><table><tr><th>Sintoma</th><th>O que fazer</th></tr>
 <tr><td>Serviço não inicia (código 78)</td><td>Nenhum canal de administrador válido. Rode <code>--check-config</code> e leia a mensagem.</td></tr>
 <tr><td>Nenhum alerta</td><td>Confira se há pendências (<code>apt list --upgradable</code>, <code>dnf check-update</code> ou <code>yum check-update</code>). Só há novo alerta quando surge pacote ou versão nova.</td></tr>
+<tr><td>Lembrete de reinicialização todo dia</td><td>O servidor ainda precisa reiniciar. Reinicie, ou use <code>REBOOT_REMINDER_DAYS=0</code> para avisar uma vez só.</td></tr>
+<tr><td>Log: "não foi possível saber se o servidor precisa reiniciar"</td><td>Falta o <code>needs-restarting</code>: <code>sudo dnf install dnf-utils</code> (ou <code>yum-utils</code> no EL7).</td></tr>
 <tr><td>Telegram 401</td><td>Token errado ou revogado.</td></tr>
 <tr><td>Telegram 400 <em>chat not found</em></td><td>ID errado, ou a pessoa não enviou <code>/start</code> ao bot.</td></tr>
 <tr><td>E-mail recusa enviar a senha</td><td>Servidor sem STARTTLS. Use a porta 465, ou <code>none</code> sem usuário num relay local.</td></tr>

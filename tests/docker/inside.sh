@@ -21,9 +21,13 @@ if [ $FAM = apt ]; then
     fi
     apt-get update -qq >/dev/null
     apt-get install -y -qq python3-apt apt-utils iproute2 ca-certificates dpkg-dev python3-requests tzdata >/dev/null
+    # Em algumas imagens isso atualiza a libc6 depois do "boot" (início do contêiner), e o Zelapac avisaria que é
+    # preciso reiniciar. Simula um reinício depois das dependências; o reinício pendente tem um passo próprio.
+    touch -d '2000-01-01' /var/lib/dpkg/info/*.list
     mkdir /etc/apt/disabled; mv /etc/apt/sources.list /etc/apt/disabled/ 2>/dev/null || true; mv /etc/apt/sources.list.d/* /etc/apt/disabled/ 2>/dev/null || true
 else
-    dnf -y -q install python3 python3-dnf rpm-build createrepo_c iproute tzdata >/dev/null
+    # yum-utils fornece o dnf-utils (needs-restarting), que o pacote exige; os repositórios saem do ar logo abaixo
+    dnf -y -q install python3 python3-dnf rpm-build createrepo_c iproute tzdata yum-utils >/dev/null
     mkdir /etc/yum.repos.d/disabled; mv /etc/yum.repos.d/*.repo /etc/yum.repos.d/disabled/
 fi
 for p in demo-a demo-b demo-c; do demo $p 1.0 base; done; refresh_repo base; update_lists
@@ -88,6 +92,25 @@ grep -q 'mudou as listas/pacotes' /tmp/daemon.log && ok "alerta imediato" || { c
 wait_for "[ \$(num \"any('demo-a' in e.get('text/plain','') and '3.0' in e.get('text/plain','') for e in d['email'])\") = True ]" 60 || true
 expect "o alerta cita demo-a 3.0 e o comando do $FAM" "any('demo-a' in e.get('text/plain','') and '3.0' in e.get('text/plain','') and '$FAM upgrade' in e.get('text/html','') for e in d['email'])"
 kill -TERM $DPID; wait $DPID && ok "SIGTERM limpo" || die "saída do daemon"
+
+step "Reinício pendente: avisa uma vez e não repete no mesmo dia"
+if [ $FAM = apt ]; then
+    CRIT=intel-microcode; mkdeb $CRIT 99 /srv/reboot; dpkg -i /srv/reboot/${CRIT}_99_all.deb >/dev/null
+else
+    grep -qx 'dnf-utils' <<<"$(rpm -q --requires zelapac)" && ok "o pacote exige o dnf-utils" || die "sem Requires: dnf-utils"
+    command -v needs-restarting >/dev/null && ok "needs-restarting instalado" || die "sem needs-restarting"
+    CRIT=microcode_ctl; mkrpm $CRIT 99 /srv/reboot; rpm -i /srv/reboot/$CRIT-99-1.noarch.rpm
+fi
+N=$(num "len(d['telegram'])")
+zelapac --once >/tmp/reboot.log 2>&1 || { cat /tmp/reboot.log; die "--once"; }; settle
+grep -q 'saber se o servidor precisa reiniciar' /tmp/reboot.log && { cat /tmp/reboot.log; die "needs-restarting falhou"; }
+expect "aviso de reinicialização cita $CRIT" "any('Reinicialização necessária' in m['body']['text'] and '$CRIT' in m['body']['text'] for m in d['telegram'][$N:])"
+python3 -I -c "import json,sys; s=json.load(open('/var/lib/zelapac/state.json')); sys.exit(not (s['reboot_notified'] and s['reboot_since'] > 0))" \
+    && ok "estado guarda desde quando o reinício está pendente" || die "estado"
+N=$(num "len(d['telegram'])"); zelapac --once >/dev/null 2>&1; settle
+[ "$(num "len(d['telegram'])")" = "$N" ] && ok "sem repetir antes de 1 dia" || die "repetiu o aviso de reinicialização"
+grep -q 'Lembrete de reinicialização pendente: a cada 1 dia' <<<"$(zelapac --check-config 2>&1)" && ok "lembrete diário por padrão" || die "lembrete"
+pkg_remove $CRIT >/dev/null 2>&1 || true
 
 step "Remoção"
 pkg_remove zelapac >/dev/null 2>&1

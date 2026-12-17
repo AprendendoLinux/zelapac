@@ -14,6 +14,11 @@ UPGRADE_COMMAND = "sudo apt update && sudo apt upgrade"
 HISTORY_LOG = "/var/log/apt/history.log"
 DPKG_LOG = "/var/log/dpkg.log"
 REBOOT_FILE = "/var/run/reboot-required"
+DPKG_INFO = "/var/lib/dpkg/info"
+# Os mesmos pacotes do "needs-restarting -r" do RHEL: atualizados depois do boot, só reiniciando o servidor.
+# O kernel (linux-image-*, metapacotes) entra pela KERNEL_RE.
+REBOOT_PACKAGES = frozenset(("libc6", "systemd", "dbus", "dbus-daemon", "dbus-broker",
+                             "intel-microcode", "amd64-microcode"))
 APT_WATCH = ("/var/lib/apt/lists", "/var/lib/dpkg/status")   # mudam quando há lista nova / pacote instalado
 APT_SETTLE = 20         # segundos sem mexer nesses caminhos até considerar que o apt terminou
 INPROGRESS_GRACE = 300  # segundos: entrada do apt sem End-Date mais nova que isso ainda pode estar rodando
@@ -95,16 +100,72 @@ def collect_updates(update_cache=True):
     return updates
 
 
-def reboot_required(path=REBOOT_FILE):
-    if not os.path.exists(path):
-        return False, []
-    pkgs = []
+def boot_time(proc="/proc"):
+    """Quando o sistema subiu, como o ``needs-restarting`` do RHEL: o mais recente entre o ``btime`` do kernel e o
+    início do PID 1. Num contêiner ou LXC o kernel é o do hospedeiro, e o PID 1 diz quando o "servidor" subiu."""
+    times = []
     try:
-        with open(path + ".pkgs", encoding="utf-8", errors="replace") as handle:
-            pkgs = sorted(set(line.strip() for line in handle if line.strip()))
+        with open(os.path.join(proc, "stat"), encoding="ascii", errors="replace") as handle:
+            for line in handle:
+                if line.startswith("btime "):
+                    times.append(float(line.split()[1]))
+                    break
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        times.append(os.stat(os.path.join(proc, "1")).st_mtime)
     except OSError:
         pass
-    return True, pkgs
+    return max(times) if times else None
+
+
+def needs_reboot_package(name):
+    return name in REBOOT_PACKAGES or is_kernel_package(name)
+
+
+def updated_since(boot, info_dir=DPKG_INFO):
+    """Pacotes críticos instalados ou atualizados depois do boot.
+
+    O dpkg regrava ``/var/lib/dpkg/info/<pacote>[:arq].list`` toda vez que instala o pacote (atualização ou
+    reinstalação) e não mexe nele quando instala outros: a data do arquivo é a da última instalação.
+    """
+    names = set()
+    try:
+        entries = os.listdir(info_dir)
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.endswith(".list"):
+            continue
+        name = entry[:-5].split(":", 1)[0]
+        if not needs_reboot_package(name):
+            continue
+        try:
+            if os.stat(os.path.join(info_dir, entry)).st_mtime > boot:
+                names.add(name)
+        except OSError:
+            pass
+    return sorted(names)
+
+
+def reboot_required(path=REBOOT_FILE, info_dir=DPKG_INFO, proc="/proc"):
+    """``(precisa, pacotes)``: o ``/var/run/reboot-required`` (Ubuntu, unattended-upgrades, dbus) ou um pacote crítico
+    atualizado depois do boot (o Debian não cria aquele arquivo para o kernel, a libc6 e o systemd)."""
+    needed, pkgs = False, set()
+    if os.path.exists(path):
+        needed = True
+        try:
+            with open(path + ".pkgs", encoding="utf-8", errors="replace") as handle:
+                pkgs.update(line.strip() for line in handle if line.strip())
+        except OSError:
+            pass
+    boot = boot_time(proc)
+    if boot is not None:
+        recent = updated_since(boot, info_dir)
+        if recent:
+            needed = True
+            pkgs.update(recent)
+    return needed, sorted(pkgs)
 
 
 UPGRADE_RE = re.compile(r"(\S+) \(([^,()]+), ([^,()]+)(?:, [^()]*)?\)")

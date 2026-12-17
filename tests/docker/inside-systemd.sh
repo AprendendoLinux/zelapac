@@ -7,7 +7,7 @@ if [ $FAM = apt ]; then
     mkdir -p /etc/apt/disabled; mv /etc/apt/sources.list /etc/apt/disabled/ 2>/dev/null || true; mv /etc/apt/sources.list.d/* /etc/apt/disabled/ 2>/dev/null || true
     NEW=$(ls /work/dist/zelapac_*_all.deb)
 else
-    dnf -y -q install python3 python3-dnf rpm-build createrepo_c iproute tzdata >/dev/null
+    dnf -y -q install python3 python3-dnf rpm-build createrepo_c iproute tzdata yum-utils >/dev/null   # yum-utils: dnf-utils, exigido pelo pacote
     mkdir -p /etc/yum.repos.d/disabled; mv /etc/yum.repos.d/*.repo /etc/yum.repos.d/disabled/
     for f in /work/dist/zelapac-*.noarch.rpm; do case "$f" in *.el7.*) ;; *) NEW=$f ;; esac; done
 fi

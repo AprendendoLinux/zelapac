@@ -108,6 +108,16 @@ kill -HUP $DPID; sleep 2; kill -0 $DPID && ok "SIGHUP (reload) mantém o serviç
 kill -TERM $DPID; wait $DPID && ok "SIGTERM limpo" || die "saída do daemon"
 grep -qihE 'traceback|\[ERROR\]' /tmp/daemon.log /var/log/zelapac.log && { cat /tmp/daemon.log; die "traceback no log"; } || ok "log sem erros"
 
+step "Reinício pendente"
+grep -q 'Lembrete de reinicialização pendente: a cada 1 dia' <<<"$(zelapac --check-config 2>&1)" && ok "lembrete diário por padrão" || die "lembrete"
+grep -qh 'saber se o servidor precisa reiniciar' /tmp/daemon.log /var/log/zelapac.log && die "needs-restarting falhou" || ok "needs-restarting respondeu"
+if needs-restarting -r >/dev/null 2>&1; then
+    ok "nada pede reinício neste contêiner"
+else
+    python3 -I -c "import json,sys; s=json.load(open('/var/lib/zelapac/state.json')); sys.exit(not (s['reboot_notified'] and s['reboot_since'] > 0))" \
+        && ok "reinício pendente avisado e guardado no estado" || die "estado do reinício"
+fi
+
 step "Remoção"
 yum -y -q remove zelapac >/dev/null 2>&1
 [ ! -e /usr/sbin/zelapac ] && [ ! -e /usr/libexec/zelapac ] && ok "removido" || die "sobrou"

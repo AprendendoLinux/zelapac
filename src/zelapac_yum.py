@@ -86,15 +86,32 @@ def parse_needs_restarting(output):
     return sorted(set(reasons))
 
 
+_reboot_warned = []
+
+
+def _warn_reboot_unknown(detail):
+    """Avisa uma vez só por execução: sem o needs-restarting não dá para saber se o servidor precisa reiniciar."""
+    if not _reboot_warned:
+        _reboot_warned.append(detail)
+        log.warning("Não foi possível saber se o servidor precisa reiniciar (%s). Instale o yum-utils "
+                    "(yum install yum-utils).", detail)
+
+
 def reboot_required():
     """Usa ``needs-restarting -r`` (yum-utils). Retorna ``(precisa, motivos)``."""
     try:
         proc = subprocess.run(["needs-restarting", "-r"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               universal_newlines=True, timeout=180)
+    except subprocess.TimeoutExpired:
+        _warn_reboot_unknown("needs-restarting não respondeu em 3 minutos")
+        return False, []
     except (OSError, subprocess.SubprocessError):
+        _warn_reboot_unknown("needs-restarting não encontrado")
         return False, []
     if proc.returncode == 1:
         return True, parse_needs_restarting(proc.stdout)
+    if proc.returncode != 0:
+        _warn_reboot_unknown("needs-restarting -r terminou com código %d" % proc.returncode)
     return False, []
 
 
