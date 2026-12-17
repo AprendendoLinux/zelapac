@@ -1056,6 +1056,49 @@ class RebootTests(unittest.TestCase):
         self.with_script("exit 2\n")
         self.assertFalse(am.reboot_required()[0])
 
+    def test_unknown_is_logged_once(self):
+        del am._reboot_warned[:]
+        self.addCleanup(am._reboot_warned.__delitem__, slice(None))
+        self.with_script("exit 2\n")
+        with self.assertLogs("zelapac", level="WARNING") as logs:
+            am.reboot_required()
+            am.reboot_required()
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("código 2", logs.output[0])
+        self.assertIn("dnf-utils", logs.output[0])
+
+    def test_missing_command_is_logged(self):
+        del am._reboot_warned[:]
+        self.addCleanup(am._reboot_warned.__delitem__, slice(None))
+        empty = tempfile.TemporaryDirectory()
+        self.addCleanup(empty.cleanup)
+        old = os.environ["PATH"]
+        os.environ["PATH"] = empty.name
+        self.addCleanup(os.environ.__setitem__, "PATH", old)
+        with self.assertLogs("zelapac", level="WARNING") as logs:
+            self.assertEqual(am.reboot_required(), (False, []))
+        self.assertIn("não encontrado", logs.output[0])
+
+    def test_known_answers_do_not_warn(self):
+        del am._reboot_warned[:]
+        self.with_script("exit 0\n")
+        am.reboot_required()
+        self.assertEqual(am._reboot_warned, [])
+
+    def test_reboot_reminder(self):
+        cfg = am.Config()
+        cfg.update_cache = False
+        notifier = FakeNotifier()
+        clock = [1000000.0]
+        mon = am.Monitor(cfg, [notifier], am.State(None), collector=lambda _u: [], hostname="srv",
+                         ips_func=lambda: "ip", reboot_func=lambda: (True, ["glibc"]), clock=lambda: clock[0],
+                         persist=False)
+        for _ in range(3):
+            mon.run_cycle()
+            clock[0] += 86400
+        self.assertEqual([(a.kind, a.reminder) for a in notifier.alerts],
+                         [("reboot", False), ("reboot", True), ("reboot", True)])
+
 
 class DnfConfigTests(unittest.TestCase):
     def setUp(self):

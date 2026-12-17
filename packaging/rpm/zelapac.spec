@@ -21,7 +21,8 @@ Requires:       yum-utils
 Requires:       iproute
 %else
 Requires:       python3-dnf
-Recommends:     dnf-utils
+# needs-restarting: diz se o servidor precisa reiniciar. No EL8, EL9 e EL10 quem fornece o dnf-utils é o yum-utils.
+Requires:       dnf-utils
 Recommends:     iproute
 %endif
 Obsoletes:      dnf-monitor
@@ -102,7 +103,12 @@ rmdir /opt/dnf-monitor 2>/dev/null || :
 %{_docdir}/zelapac
 
 %changelog
-* Wed Dec 16 2026 Henrique Fagundes <henrique@henrique.tec.br> - @VERSION@-1
+* Thu Dec 17 2026 Henrique Fagundes <henrique@henrique.tec.br> - @VERSION@-1
+- Lembrete de reinicialização pendente (REBOOT_REMINDER_DAYS, padrão 1 dia).
+- Debian e Ubuntu: reinício detectado também por kernel, libc6, systemd, dbus e microcode atualizados depois do boot.
+- EL8 a EL10: dnf-utils (needs-restarting) passa a ser dependência obrigatória.
+
+* Wed Dec 16 2026 Henrique Fagundes <henrique@henrique.tec.br> - 1.1.0-1
 - Edição legacy para o EL7 (YUM) e saída em UTF-8 com locale C.
 
 * Wed Dec 16 2026 Henrique Fagundes <henrique@henrique.tec.br> - 1.0.0-1

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Roda DENTRO de um contêiner centos:7. /work = raiz do repositório, com dist/ já construído e tests/docker/old/.
+# Roda DENTRO de um contêiner centos:7. /work = raiz do repositório, com dist/ já construído.
 # Testa o pacote legacy (YUM): instalação, alerta (kernel e segurança), relatório pelo histórico do YUM,
 # detecção imediata, migração a partir do dnf-monitor e remoção.
 set -euo pipefail
@@ -50,8 +50,9 @@ fill_conf(){
 }
 
 step "Migração a partir do dnf-monitor (como no srvcn06)"
-rpm -i --nodeps /work/tests/docker/old/dnf-monitor-1.1.1-1.noarch.rpm >/dev/null 2>&1 || die "dnf-monitor não instalou"
-OC=/etc/dnf-monitor/dnf-monitor.conf; [ -f $OC ] || die "sem $OC"
+# o pacote antigo foi descartado: um pacote vazio de mesmo nome e a configuração no formato dele
+mkrpm dnf-monitor 1.1.1 /srv/old; rpm -i /srv/old/dnf-monitor-1.1.1-1.noarch.rpm || die "dnf-monitor não instalou"
+mkdir -p /etc/dnf-monitor; OC=/etc/dnf-monitor/dnf-monitor.conf
 cat > $OC <<'CONF'
 [Telegram]
 BOT_TOKEN=123456789:AAEhBP0av28dEXAMPLEexampleTOKEN_xyz12
@@ -107,6 +108,16 @@ grep -qh 'O YUM mudou as listas/pacotes' /tmp/daemon.log /var/log/zelapac.log &&
 kill -HUP $DPID; sleep 2; kill -0 $DPID && ok "SIGHUP (reload) mantém o serviço" || die "HUP derrubou"
 kill -TERM $DPID; wait $DPID && ok "SIGTERM limpo" || die "saída do daemon"
 grep -qihE 'traceback|\[ERROR\]' /tmp/daemon.log /var/log/zelapac.log && { cat /tmp/daemon.log; die "traceback no log"; } || ok "log sem erros"
+
+step "Reinício pendente"
+grep -q 'Lembrete de reinicialização pendente: a cada 1 dia' <<<"$(zelapac --check-config 2>&1)" && ok "lembrete diário por padrão" || die "lembrete"
+grep -qh 'saber se o servidor precisa reiniciar' /tmp/daemon.log /var/log/zelapac.log && die "needs-restarting falhou" || ok "needs-restarting respondeu"
+if needs-restarting -r >/dev/null 2>&1; then
+    ok "nada pede reinício neste contêiner"
+else
+    python3 -I -c "import json,sys; s=json.load(open('/var/lib/zelapac/state.json')); sys.exit(not (s['reboot_notified'] and s['reboot_since'] > 0))" \
+        && ok "reinício pendente avisado e guardado no estado" || die "estado do reinício"
+fi
 
 step "Remoção"
 yum -y -q remove zelapac >/dev/null 2>&1

@@ -181,12 +181,27 @@ def collect_main(argv):
     return 0
 
 
+_reboot_warned = []
+
+
+def _warn_reboot_unknown(detail):
+    """Avisa uma vez só por execução: sem o needs-restarting não dá para saber se o servidor precisa reiniciar."""
+    if not _reboot_warned:
+        _reboot_warned.append(detail)
+        log.warning("Não foi possível saber se o servidor precisa reiniciar (%s). Instale o dnf-utils "
+                    "(dnf install dnf-utils).", detail)
+
+
 def reboot_required():
     """Usa ``needs-restarting -r`` (pacote dnf-utils / dnf-plugins-core). Retorna ``(precisa, motivos)``."""
+    detail = "needs-restarting não encontrado"
     for cmd in (["needs-restarting", "-r"], ["dnf", "-q", "needs-restarting", "-r"]):
         try:
             proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   universal_newlines=True, timeout=180)
+        except subprocess.TimeoutExpired:
+            detail = "needs-restarting não respondeu em 3 minutos"
+            continue
         except (OSError, subprocess.SubprocessError):
             continue
         if proc.returncode == 0:
@@ -198,6 +213,8 @@ def reboot_required():
                 if match:
                     reasons.append(match.group(1))
             return True, sorted(set(reasons))
+        detail = "%s terminou com código %d" % (" ".join(cmd), proc.returncode)
+    _warn_reboot_unknown(detail)
     return False, []
 
 

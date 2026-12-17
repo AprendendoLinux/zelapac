@@ -9,7 +9,8 @@ Sem opções, roda como daemon (normalmente iniciado pelo systemd).
 .PP
 .B Administradores
 (seções [Telegram] e [Email]) recebem, na hora, o alerta de atualização disponível,
-destacando kernel e segurança, lembretes e avisos de reinicialização. A checagem acontece a cada
+destacando kernel e segurança, lembretes e avisos de reinicialização (repetidos a cada \fIREBOOT_REMINDER_DAYS\fR
+dias enquanto o servidor não reiniciar). A checagem acontece a cada
 \fICHECK_INTERVAL_HOURS\fR e também cerca de um minuto depois que o APT ou o DNF baixa listas novas ou instala pacotes.
 .PP
 .B Cliente

@@ -4,4 +4,3 @@ build/
 dist/
 .ruff_cache/
 tests/render/out/
-tests/docker/old/

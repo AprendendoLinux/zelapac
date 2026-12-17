@@ -3,7 +3,6 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 ./build.sh >/tmp/zelapac-build.log 2>&1 || { tail -30 /tmp/zelapac-build.log; exit 1; }
-tests/docker/fetch-old.sh || exit 1
 IMAGES=("$@")
 [ ${#IMAGES[@]} -gt 0 ] || IMAGES=(debian:11 debian:12 debian:13 ubuntu:20.04 ubuntu:22.04 ubuntu:24.04 rockylinux:8 rockylinux:9 almalinux:10 oraclelinux:9 centos:7)
 fail=0

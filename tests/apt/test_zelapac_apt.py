@@ -1280,5 +1280,216 @@ class ReportCLITests(unittest.TestCase):
             self.assertEqual(am.main(["-c", conf, "--report", "--dry-run"]), 0)
 
 
+class RebootReminderTests(unittest.TestCase):
+    """Lembrete de reinicialização pendente (REBOOT_REMINDER_DAYS)."""
+
+    def make(self, updates=(), reboot=(True, ["libc6"]), notifier=None, **cfg_over):
+        cfg = am.Config()
+        cfg.update_cache = False
+        for key, value in cfg_over.items():
+            setattr(cfg, key, value)
+        self.notifier = notifier or FakeNotifier()
+        self.updates = list(updates)
+        self.reboot = reboot
+        self.now = 1000000.0
+        self.state = am.State(None)
+        return am.Monitor(cfg, [self.notifier], self.state, collector=lambda _u: self.updates, hostname="srv",
+                          ips_func=lambda: "10.0.0.1", reboot_func=lambda: self.reboot,
+                          clock=lambda: self.now, persist=False)
+
+    def test_default_is_daily(self):
+        self.assertEqual(am.Config().reboot_reminder_days, 1)
+
+    def test_reminder_every_day_until_reboot(self):
+        mon = self.make()
+        mon.run_cycle()
+        self.now += 86399
+        mon.run_cycle()
+        self.assertEqual(len(self.notifier.alerts), 1)
+        self.now += 1
+        mon.run_cycle()
+        first, second = self.notifier.alerts
+        self.assertEqual((first.kind, first.reminder), ("reboot", False))
+        self.assertEqual((second.kind, second.reminder), ("reboot", True))
+        self.assertIn("Lembrete", second.subject)
+        self.assertIn("Lembrete", second.title)
+        self.assertIn("Pendente há 1 dia", second.summary_line())
+        self.assertIn("Pendente desde", second.email_html())
+        self.assertNotIn("Lembrete", first.subject)
+        self.reboot = (False, [])               # reiniciou
+        self.now += 86400 * 3
+        mon.run_cycle()
+        self.assertEqual(len(self.notifier.alerts), 2)
+        self.assertEqual((self.state.reboot_notified, self.state.reboot_since), (False, 0))
+        self.reboot = (True, ["kernel"])        # outra atualização pede reinício: aviso novo, não lembrete
+        mon.run_cycle()
+        self.assertEqual((self.notifier.alerts[-1].kind, self.notifier.alerts[-1].reminder), ("reboot", False))
+
+    def test_zero_keeps_single_alert(self):
+        mon = self.make(reboot_reminder_days=0)
+        for _ in range(10):
+            mon.run_cycle()
+            self.now += 86400
+        self.assertEqual(len(self.notifier.alerts), 1)
+
+    def test_reminder_does_not_drift(self):
+        """Checagem a cada 7 h e lembrete diário: o lembrete sai na primeira checagem depois de cada 24 h."""
+        mon = self.make()
+        start = self.now
+        sent = []
+        for hours in range(0, 85, 7):
+            self.now = start + hours * 3600
+            before = len(self.notifier.alerts)
+            mon.run_cycle()
+            if len(self.notifier.alerts) > before:
+                sent.append(hours)
+        self.assertEqual(sent, [0, 28, 49, 77])     # sem a correção: 0, 28, 56, 84
+
+    def test_update_alert_counts_as_reboot_notice(self):
+        mon = self.make(updates=[upd("a")])
+        mon.run_cycle()
+        self.assertEqual([a.kind for a in self.notifier.alerts], ["new"])
+        self.assertTrue(self.notifier.alerts[0].reboot)
+        self.now += 3600
+        mon.run_cycle()
+        self.assertEqual(len(self.notifier.alerts), 1)
+        self.now += 86400
+        mon.run_cycle()
+        self.assertEqual([(a.kind, a.reminder) for a in self.notifier.alerts], [("new", False), ("reboot", True)])
+
+    def test_failed_reminder_is_retried(self):
+        mon = self.make()
+        mon.run_cycle()
+        self.notifier.ok = False
+        self.now += 86400
+        self.assertFalse(mon.run_cycle())
+        self.notifier.ok = True
+        self.now += 900
+        self.assertTrue(mon.run_cycle())
+        self.assertEqual([a.reminder for a in self.notifier.alerts], [False, True, True])
+        self.now += 3600
+        mon.run_cycle()
+        self.assertEqual(len(self.notifier.alerts), 3)
+
+    def test_state_roundtrip_and_upgrade_from_1_1(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "state.json")
+            with open(path, "w") as handle:
+                json.dump({"packages": [], "last_notified": 500.0, "reboot_notified": True}, handle)
+            old = am.State(path).load()
+            self.assertEqual((old.reboot_notified, old.reboot_notified_at, old.reboot_since), (True, 500.0, 500.0))
+            old.reboot_notified_at, old.reboot_since = 900.0, 800.0
+            old.save()
+            new = am.State(path).load()
+            self.assertEqual((new.reboot_notified_at, new.reboot_since), (900.0, 800.0))
+
+    def test_restart_keeps_reminder_schedule(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "s.json")
+            first = self.make()
+            first.state = am.State(path)
+            first.persist = True
+            first.run_cycle()
+            alerts = self.notifier.alerts
+            second = self.make()
+            self.notifier.alerts = alerts
+            self.now += 3600
+            second.state = am.State(path).load()
+            second.persist = True
+            second.run_cycle()                  # reiniciou o serviço: não repete o aviso
+            self.assertEqual(len(alerts), 1)
+            self.now += 86400
+            second.run_cycle()
+            self.assertEqual([a.reminder for a in alerts], [False, True])
+
+    def test_config_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = "[Telegram]\nBOT_TOKEN=%s\nCHAT_IDS=1\n" % TOKEN
+            self.assertEqual(am.load_config(write_conf(tmp, base)).reboot_reminder_days, 1)
+            cfg = am.load_config(write_conf(tmp, base + "[Monitor]\nREBOOT_REMINDER_DAYS=0.5\n"))
+            self.assertEqual(cfg.reboot_reminder_days, 0.5)
+            for bad in ("-1", "abc"):
+                with self.assertRaises(am.ConfigProblem, msg=bad):
+                    am.load_config(write_conf(tmp, base + "[Monitor]\nREBOOT_REMINDER_DAYS=%s\n" % bad))
+
+
+class AptRebootDetectionTests(unittest.TestCase):
+    """Reinício pendente no Debian/Ubuntu: reboot-required ou pacote crítico atualizado depois do boot."""
+
+    BOOT = 1700000000
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.info = os.path.join(self.root, "info")
+        self.proc = os.path.join(self.root, "proc")
+        self.flag = os.path.join(self.root, "reboot-required")
+        os.makedirs(self.info)
+        os.makedirs(os.path.join(self.proc, "1"))
+        self.set_boot(self.BOOT, self.BOOT - 50)
+
+    def set_boot(self, btime, pid1):
+        with open(os.path.join(self.proc, "stat"), "w") as handle:
+            handle.write("cpu  1 2 3 4\nintr 5\nctxt 6\nbtime %d\nprocesses 7\n" % btime)
+        os.utime(os.path.join(self.proc, "1"), (pid1, pid1))
+
+    def pkg(self, name, when):
+        path = os.path.join(self.info, name + ".list")
+        with open(path, "w") as handle:
+            handle.write("/.\n")
+        os.utime(path, (when, when))
+
+    def check(self):
+        return am.reboot_required(self.flag, self.info, self.proc)
+
+    def test_nothing_updated_since_boot(self):
+        self.pkg("libc6:amd64", self.BOOT - 3600)
+        self.pkg("linux-image-6.1.0-59-amd64", self.BOOT - 3600)
+        self.pkg("vim", self.BOOT + 3600)          # não é crítico
+        self.assertEqual(self.check(), (False, []))
+
+    def test_core_packages_updated_after_boot(self):
+        self.pkg("libc6:amd64", self.BOOT + 60)
+        self.pkg("systemd", self.BOOT + 60)
+        self.pkg("dbus", self.BOOT - 60)
+        self.pkg("intel-microcode", self.BOOT + 60)
+        self.pkg("linux-image-6.1.0-60-amd64", self.BOOT + 60)
+        self.pkg("linux-headers-6.1.0-60-amd64", self.BOOT + 60)
+        self.pkg("libc6-dev:amd64", self.BOOT + 60)
+        self.assertEqual(self.check(), (True, ["intel-microcode", "libc6", "linux-image-6.1.0-60-amd64", "systemd"]))
+
+    def test_reboot_required_file_is_merged(self):
+        with open(self.flag, "w") as handle:
+            handle.write("*** System restart required ***\n")
+        with open(self.flag + ".pkgs", "w") as handle:
+            handle.write("dbus\nlibc6\n")
+        self.pkg("libc6:amd64", self.BOOT + 60)
+        self.assertEqual(self.check(), (True, ["dbus", "libc6"]))
+        os.remove(self.flag + ".pkgs")
+        self.pkg("libc6:amd64", self.BOOT - 60)
+        self.assertEqual(self.check(), (True, []))
+
+    def test_container_uses_pid1_start(self):
+        """Num contêiner o btime é o do hospedeiro: vale o início do PID 1 (o mais recente)."""
+        self.pkg("libc6:amd64", self.BOOT + 600)
+        self.set_boot(self.BOOT, self.BOOT + 3600)
+        self.assertEqual(self.check(), (False, []))
+        self.assertEqual(am.boot_time(self.proc), self.BOOT + 3600)
+
+    def test_without_proc_only_the_file_counts(self):
+        self.pkg("libc6:amd64", self.BOOT + 60)
+        self.assertEqual(am.reboot_required(self.flag, self.info, os.path.join(self.root, "nada")), (False, []))
+        self.assertIsNone(am.boot_time(os.path.join(self.root, "nada")))
+
+    def test_missing_dpkg_dir(self):
+        self.assertEqual(am.updated_since(0, os.path.join(self.root, "nada")), [])
+
+    def test_backend_uses_real_paths(self):
+        needed, pkgs = am.Backend().reboot_required()
+        self.assertIsInstance(needed, bool)
+        self.assertIsInstance(pkgs, list)
+
+
 if __name__ == "__main__":
     unittest.main()

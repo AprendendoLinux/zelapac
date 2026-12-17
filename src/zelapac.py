@@ -39,7 +39,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 PRODUCT = "Zelapac"
 PROG = "zelapac"
 
@@ -172,6 +172,7 @@ class Config(object):
         self.api_base = DEFAULT_API_BASE
         self.interval_hours = 4.0
         self.reminder_days = 0.0
+        self.reboot_reminder_days = 1.0
         self.notify_on_clear = False
         self.update_cache = True
         self.skip_broken_repos = True
@@ -318,10 +319,13 @@ def load_config(path):
     try:
         cfg.interval_hours = parser.getfloat("Monitor", "CHECK_INTERVAL_HOURS", fallback=4.0)
         cfg.reminder_days = parser.getfloat("Monitor", "REMINDER_DAYS", fallback=0.0)
+        cfg.reboot_reminder_days = parser.getfloat("Monitor", "REBOOT_REMINDER_DAYS", fallback=1.0)
     except ValueError as exc:
         raise ConfigProblem("Valor numérico inválido na seção [Monitor]: %s" % exc)
     if cfg.interval_hours <= 0:
         raise ConfigProblem("CHECK_INTERVAL_HOURS deve ser maior que zero.")
+    if cfg.reboot_reminder_days < 0:
+        raise ConfigProblem("REBOOT_REMINDER_DAYS não pode ser negativo (0 = avisa uma vez só).")
     cfg.notify_on_clear = parse_bool(get("Monitor", "NOTIFY_ON_CLEAR", fallback="false"))
     cfg.update_cache = parse_bool(get("Monitor", "UPDATE_CACHE", fallback="true"))
     cfg.skip_broken_repos = parse_bool(get("Monitor", "SKIP_BROKEN_REPOS", fallback="true"))
@@ -600,8 +604,10 @@ class Alert(object):
     """kind: new | reminder | cleared | reboot | test"""
 
     def __init__(self, kind, hostname, ips, updates=(), reboot=False, reboot_pkgs=(), detected_at=None,
-                 tz=DEFAULT_REPORT_TZ):
+                 tz=DEFAULT_REPORT_TZ, reboot_since=None, reminder=False):
         self.kind = kind
+        self.reboot_since = reboot_since    # desde quando o reinício está pendente (lembrete de reinicialização)
+        self.reminder = reminder or kind == "reminder"
         self.detected_at = detected_at
         self.tz = tz
         self.hostname = hostname
@@ -629,7 +635,7 @@ class Alert(object):
         if self.kind == "cleared":
             return "✅ Servidor em dia"
         if self.kind == "reboot":
-            return "🔁 Reinicialização necessária"
+            return ("🔔 Lembrete: " if self.reminder else "") + "🔁 Reinicialização necessária"
         if self.kernel:
             title = "🚨 CRÍTICO: ATUALIZAÇÃO DE KERNEL"
         elif self.security_count:
@@ -652,7 +658,7 @@ class Alert(object):
             tag = "🔐 Atualizações de segurança (%d)" % self.security_count
         else:
             tag = "Atualizações Disponíveis"
-        if self.kind == "reminder":
+        if self.reminder:
             tag = "Lembrete - " + tag
         return "[%s] %s" % (self.hostname, tag)
 
@@ -673,7 +679,10 @@ class Alert(object):
         if self.kind == "cleared":
             return "Não há mais pacotes pendentes de atualização."
         if self.kind == "reboot":
-            return "Atualizações já instaladas exigem reiniciar o servidor."
+            line = "Atualizações já instaladas exigem reiniciar o servidor."
+            if self.reminder and self.reboot_since and self.detected_at:
+                line += " Pendente há %s." % age_text(self.reboot_since, self.detected_at)
+            return line
         line = "Temos %d pacote%s pronto%s para atualizar" % (qtd, "" if qtd == 1 else "s", "" if qtd == 1 else "s")
         if self.security_count:
             line += " (%d de segurança)" % self.security_count
@@ -714,7 +723,7 @@ class Alert(object):
         if self.kind == "cleared":
             return "Servidor em dia"
         if self.kind == "reboot":
-            return "Reinicialização necessária"
+            return ("Lembrete: " if self.reminder else "") + "Reinicialização necessária"
         if self.kernel:
             text = "Atualização de kernel disponível"
         elif self.security_count:
@@ -793,6 +802,8 @@ class Alert(object):
         meta = [("Servidor", "<strong>%s</strong>" % esc(self.hostname)), ("Endereços IP", esc(self.ips))]
         if when:
             meta.append(("Detectado em", esc(when)))
+        if self.kind == "reboot" and self.reminder and self.reboot_since:
+            meta.append(("Pendente desde", esc(local_format(self.reboot_since, self.tz, "%d/%m/%Y às %H:%M"))))
         parts.append(_meta_table(meta))
 
         if self.critical:
@@ -828,7 +839,7 @@ class Alert(object):
         footer = ("Alerta gerado automaticamente pelo <strong>Zelapac</strong> · versão %s<br>%s · %s"
                   % (__version__, esc(self.hostname), esc(self.ips)))
         preheader = self.summary_line() + (" Há kernel entre eles." if self.kernel_count else "")
-        return _email_shell(preheader, c1, c2, "Lembrete" if self.kind == "reminder" else "Alerta de atualização",
+        return _email_shell(preheader, c1, c2, "Lembrete" if self.reminder else "Alerta de atualização",
                             self.headline.replace("Lembrete: ", ""), "<strong>%s</strong>%s" % (
                                 esc(self.hostname), (" · " + esc(when)) if when else ""),
                             self._badge(), "".join(parts), footer)
@@ -1488,6 +1499,8 @@ class State(object):
         self.packages = None        # None = nunca avaliado; set() = nada pendente
         self.last_notified = 0.0
         self.reboot_notified = False
+        self.reboot_notified_at = 0.0   # último aviso de reinicialização (base do lembrete)
+        self.reboot_since = 0.0         # quando o reinício pendente foi visto pela primeira vez
 
     def load(self):
         if not self.path:
@@ -1499,6 +1512,10 @@ class State(object):
                 self.packages = set(data["packages"])
             self.last_notified = float(data.get("last_notified", 0))
             self.reboot_notified = bool(data.get("reboot_notified", False))
+            # Estado da 1.1 não tem as datas do reinício: o último alerta serve de referência.
+            fallback = self.last_notified if self.reboot_notified else 0.0
+            self.reboot_notified_at = float(data.get("reboot_notified_at", fallback) or 0)
+            self.reboot_since = float(data.get("reboot_since", self.reboot_notified_at) or 0)
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError, AttributeError) as exc:
@@ -1509,7 +1526,8 @@ class State(object):
         if not self.path:
             return
         data = {"packages": None if self.packages is None else sorted(self.packages),
-                "last_notified": self.last_notified, "reboot_notified": self.reboot_notified}
+                "last_notified": self.last_notified, "reboot_notified": self.reboot_notified,
+                "reboot_notified_at": self.reboot_notified_at, "reboot_since": self.reboot_since}
         try:
             directory = os.path.dirname(self.path) or "."
             os.makedirs(directory, mode=0o750, exist_ok=True)
@@ -1547,6 +1565,33 @@ def decide(state, updates, now, reminder_days=0.0):
     if reminder_days > 0 and now - state.last_notified >= reminder_days * 86400:
         return "reminder"
     return None
+
+
+def reboot_alert_due(state, now, reminder_days):
+    """None | 'first' | 'reminder': o que fazer quando o servidor precisa de reinício."""
+    if not state.reboot_notified:
+        return "first"
+    if reminder_days > 0 and now - state.reboot_notified_at >= reminder_days * 86400:
+        return "reminder"
+    return None
+
+
+def reboot_reminder_label(days):
+    if days <= 0:
+        return "desativado (avisa uma vez só)"
+    return "a cada %s dia(s)" % ("%g" % days)
+
+
+def next_reminder_base(previous, now, reminder_days):
+    """Avança a base do lembrete em períodos inteiros: o lembrete não "escorrega" a cada checagem.
+
+    Com checagem a cada 4 h e lembrete diário, o aviso sai sempre perto do mesmo horário, e não 4 h mais tarde a
+    cada dia.
+    """
+    period = reminder_days * 86400
+    if period <= 0 or previous <= 0 or now < previous:
+        return now
+    return previous + ((now - previous) // period) * period
 
 
 class Monitor(object):
@@ -1603,7 +1648,9 @@ class Monitor(object):
                 self.state.last_notified = now
                 update_alert_sent = True
                 if needs_reboot:
+                    self.state.reboot_since = self.state.reboot_since or now
                     self.state.reboot_notified = True
+                    self.state.reboot_notified_at = now
             else:
                 log.error("Nenhum canal conseguiu enviar o alerta; nova tentativa em breve.")
                 healthy = False
@@ -1623,11 +1670,24 @@ class Monitor(object):
 
         if not needs_reboot:
             self.state.reboot_notified = False
-        elif not update_alert_sent and not self.state.reboot_notified:
-            if self._dispatch(Alert("reboot", self.hostname, ips, [], True, reboot_pkgs, now, self.cfg.report_tz)):
-                self.state.reboot_notified = True
-            else:
-                healthy = False
+            self.state.reboot_notified_at = 0.0
+            self.state.reboot_since = 0.0
+        elif not update_alert_sent:
+            self.state.reboot_since = self.state.reboot_since or now
+            due = reboot_alert_due(self.state, now, self.cfg.reboot_reminder_days)
+            if due:
+                reminder = due == "reminder"
+                log.info("Reinicialização pendente%s; avisando os administradores%s.",
+                         " (%s)" % ", ".join(reboot_pkgs[:8]) if reboot_pkgs else "", " (lembrete)" if reminder else "")
+                alert = Alert("reboot", self.hostname, ips, [], True, reboot_pkgs, now, self.cfg.report_tz,
+                              reboot_since=self.state.reboot_since, reminder=reminder)
+                if self._dispatch(alert):
+                    self.state.reboot_notified = True
+                    self.state.reboot_notified_at = (next_reminder_base(self.state.reboot_notified_at, now,
+                                                                        self.cfg.reboot_reminder_days)
+                                                     if reminder else now)
+                else:
+                    healthy = False
 
         self._commit()
         return healthy
@@ -1735,7 +1795,8 @@ class Daemon(object):
         signal.signal(signal.SIGINT, self._on_term)
         signal.signal(signal.SIGHUP, self._on_hup)
         log.info("=== Iniciando %s %s em %s ===", PRODUCT, __version__, monitor.hostname)
-        log.info("Canais: %s | intervalo: %s hora(s)", ", ".join(cfg.channels()), cfg.interval_hours)
+        log.info("Canais: %s | intervalo: %s hora(s) | lembrete de reinicialização: %s", ", ".join(cfg.channels()),
+                 cfg.interval_hours, reboot_reminder_label(cfg.reboot_reminder_days))
         self._log_report_info(cfg, monitor)
 
         next_cycle = 0.0
@@ -1838,6 +1899,7 @@ def main(argv=None):
     if args.check_config:
         log.info("Configuração OK. Canais ativos: %s", ", ".join(cfg.channels()))
         log.info("Relatório ao cliente: %s", ", ".join(cfg.client_channels()) or "desativado")
+        log.info("Lembrete de reinicialização pendente: %s", reboot_reminder_label(cfg.reboot_reminder_days))
         return 0
     if args.test_notify:
         return test_notify(cfg)

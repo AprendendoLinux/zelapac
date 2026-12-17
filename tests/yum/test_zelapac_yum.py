@@ -178,5 +178,41 @@ class MiscTests(unittest.TestCase):
         self.assertTrue(source.startswith("#!/usr/bin/python2"))
 
 
+class YumRebootTests(unittest.TestCase):
+    def setUp(self):
+        del am._reboot_warned[:]
+        self.addCleanup(am._reboot_warned.__delitem__, slice(None))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        old = os.environ["PATH"]
+        os.environ["PATH"] = self.dir
+        self.addCleanup(os.environ.__setitem__, "PATH", old)
+
+    def script(self, body):
+        path = os.path.join(self.dir, "needs-restarting")
+        with open(path, "w") as handle:
+            handle.write("#!/bin/sh\n" + body)
+        os.chmod(path, 0o755)
+
+    def test_reboot_needed(self):
+        self.script('echo "Core libraries or services have been updated:"\necho "  kernel -> 3.10.0-1160.119.1.el7"\nexit 1\n')
+        self.assertEqual(am.reboot_required(), (True, ["kernel"]))
+        self.assertEqual(am._reboot_warned, [])
+
+    def test_missing_command_is_logged_once(self):
+        with self.assertLogs("zelapac", level="WARNING") as logs:
+            self.assertEqual(am.reboot_required(), (False, []))
+            am.reboot_required()
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("yum-utils", logs.output[0])
+
+    def test_unknown_exit_status_is_logged(self):
+        self.script("exit 3\n")
+        with self.assertLogs("zelapac", level="WARNING") as logs:
+            self.assertEqual(am.reboot_required(), (False, []))
+        self.assertIn("código 3", logs.output[0])
+
+
 if __name__ == "__main__":
     unittest.main()
