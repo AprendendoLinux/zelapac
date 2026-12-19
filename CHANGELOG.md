@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1
+
+- **Debian e Ubuntu: correção do aviso de reinício pendente.** Na 1.2.0, o serviço só percebia kernel, `libc6`, `systemd`,
+  `dbus` e microcode atualizados **depois de o próprio serviço subir**: o systemd monta um `/proc` só dele, onde a data
+  de `/proc/1` não é a do boot. Servidores com o reinício pendente podiam ficar sem aviso. A hora do boot agora vem do
+  início do PID 1 (`/proc/1/stat`), que não muda com o isolamento.
+- Kernel antigo removido (`apt autoremove`) não conta mais como kernel novo.
+- `systemctl reload zelapac` volta a funcionar em sistemas com systemd anterior ao 252 (EL8, Debian 11, Ubuntu 20.04 e
+  22.04).
+
 ## 1.2.0
 
 - **Lembrete de reinicialização pendente:** enquanto o servidor precisar reiniciar, o aviso se repete a cada

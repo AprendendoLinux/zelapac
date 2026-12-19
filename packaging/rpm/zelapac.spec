@@ -103,7 +103,11 @@ rmdir /opt/dnf-monitor 2>/dev/null || :
 %{_docdir}/zelapac
 
 %changelog
-* Thu Dec 17 2026 Henrique Fagundes <henrique@henrique.tec.br> - @VERSION@-1
+* Sat Dec 19 2026 Henrique Fagundes <henrique@henrique.tec.br> - @VERSION@-1
+- Correção da detecção de reinício pendente no Debian e no Ubuntu (sem mudança na família RHEL).
+- systemctl reload corrigido no EL8 (systemd anterior ao 252).
+
+* Thu Dec 17 2026 Henrique Fagundes <henrique@henrique.tec.br> - 1.2.0-1
 - Lembrete de reinicialização pendente (REBOOT_REMINDER_DAYS, padrão 1 dia).
 - Debian e Ubuntu: reinício detectado também por kernel, libc6, systemd, dbus e microcode atualizados depois do boot.
 - EL8 a EL10: dnf-utils (needs-restarting) passa a ser dependência obrigatória.
