@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from facade import Facade  # noqa: E402
@@ -1413,6 +1414,15 @@ class RebootReminderTests(unittest.TestCase):
                     am.load_config(write_conf(tmp, base + "[Monitor]\nREBOOT_REMINDER_DAYS=%s\n" % bad))
 
 
+class AptBootTimeTests(unittest.TestCase):
+    def test_real_proc(self):
+        """No sistema de verdade: o PID 1 subiu antes deste teste e depois do boot do kernel."""
+        now = am.time.time()
+        boot = am.boot_time()
+        self.assertLess(boot, now)
+        self.assertGreater(boot, now - am.time.clock_gettime(am.CLOCK_BOOTTIME) - 5)
+
+
 class AptRebootDetectionTests(unittest.TestCase):
     """Reinício pendente no Debian/Ubuntu: reboot-required ou pacote crítico atualizado depois do boot."""
 
@@ -1427,12 +1437,27 @@ class AptRebootDetectionTests(unittest.TestCase):
         self.flag = os.path.join(self.root, "reboot-required")
         os.makedirs(self.info)
         os.makedirs(os.path.join(self.proc, "1"))
-        self.set_boot(self.BOOT, self.BOOT - 50)
+        self.status = os.path.join(self.root, "status")
+        self.set_status()
+        self.set_boot(self.BOOT, self.BOOT)
+        # O relógio do teste: 5 dias depois do boot do kernel.
+        for name, value in (("time", lambda: self.now), ("clock_gettime", lambda _clock: self.now - self.BOOT)):
+            patcher = unittest.mock.patch.object(am.time, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def set_boot(self, btime, pid1):
         with open(os.path.join(self.proc, "stat"), "w") as handle:
             handle.write("cpu  1 2 3 4\nintr 5\nctxt 6\nbtime %d\nprocesses 7\n" % btime)
-        os.utime(os.path.join(self.proc, "1"), (pid1, pid1))
+        self.now = btime + 86400 * 5
+        ticks = int((pid1 - btime) * os.sysconf("SC_CLK_TCK"))
+        with open(os.path.join(self.proc, "1", "stat"), "w") as handle:
+            handle.write("1 (meu (init) x) S 0 1 1 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 1 0 %d 170000 900\n" % ticks)
+
+    def set_status(self, *states):
+        with open(self.status, "w") as handle:
+            for name, state in states:
+                handle.write("Package: %s\nStatus: %s\nVersion: 1\n\n" % (name, state))
 
     def pkg(self, name, when):
         path = os.path.join(self.info, name + ".list")
@@ -1441,7 +1466,7 @@ class AptRebootDetectionTests(unittest.TestCase):
         os.utime(path, (when, when))
 
     def check(self):
-        return am.reboot_required(self.flag, self.info, self.proc)
+        return am.reboot_required(self.flag, self.info, self.proc, self.status)
 
     def test_nothing_updated_since_boot(self):
         self.pkg("libc6:amd64", self.BOOT - 3600)
@@ -1476,6 +1501,29 @@ class AptRebootDetectionTests(unittest.TestCase):
         self.set_boot(self.BOOT, self.BOOT + 3600)
         self.assertEqual(self.check(), (False, []))
         self.assertEqual(am.boot_time(self.proc), self.BOOT + 3600)
+
+    def test_proc1_date_is_ignored(self):
+        """No /proc próprio do serviço, a data de /proc/1 é a do início do serviço (falha da 1.2.0)."""
+        self.pkg("linux-image-6.1.0-60-amd64", self.BOOT + 600)
+        late = self.BOOT + 86400
+        os.utime(os.path.join(self.proc, "1"), (late, late))
+        self.assertEqual(self.check(), (True, ["linux-image-6.1.0-60-amd64"]))
+
+    def test_falls_back_to_btime(self):
+        os.remove(os.path.join(self.proc, "1", "stat"))
+        self.assertEqual(am.boot_time(self.proc), self.BOOT)
+
+    def test_removed_old_kernel_does_not_count(self):
+        """O autoremove de um kernel antigo regrava o .list dele, mas não pede reinício."""
+        self.pkg("linux-image-6.1.0-58-amd64", self.BOOT + 60)
+        self.set_status(("linux-image-6.1.0-58-amd64", "deinstall ok config-files"))
+        self.assertEqual(self.check(), (False, []))
+        self.pkg("linux-image-6.1.0-60-amd64", self.BOOT + 60)
+        self.pkg("libc6:amd64", self.BOOT + 60)
+        self.set_status(("linux-image-6.1.0-58-amd64", "deinstall ok config-files"),
+                        ("linux-image-6.1.0-60-amd64", "install ok installed"),
+                        ("libc6", "deinstall ok config-files"), ("libc6", "install ok installed"))
+        self.assertEqual(self.check(), (True, ["libc6", "linux-image-6.1.0-60-amd64"]))
 
     def test_without_proc_only_the_file_counts(self):
         self.pkg("libc6:amd64", self.BOOT + 60)

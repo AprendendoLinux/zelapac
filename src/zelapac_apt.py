@@ -15,6 +15,8 @@ HISTORY_LOG = "/var/log/apt/history.log"
 DPKG_LOG = "/var/log/dpkg.log"
 REBOOT_FILE = "/var/run/reboot-required"
 DPKG_INFO = "/var/lib/dpkg/info"
+DPKG_STATUS = "/var/lib/dpkg/status"
+CLOCK_BOOTTIME = getattr(time, "CLOCK_BOOTTIME", 7)      # a constante só existe no Python 3.7+
 # Os mesmos pacotes do "needs-restarting -r" do RHEL: atualizados depois do boot, só reiniciando o servidor.
 # O kernel (linux-image-*, metapacotes) entra pela KERNEL_RE.
 REBOOT_PACKAGES = frozenset(("libc6", "systemd", "dbus", "dbus-daemon", "dbus-broker",
@@ -100,34 +102,63 @@ def collect_updates(update_cache=True):
     return updates
 
 
-def boot_time(proc="/proc"):
-    """Quando o sistema subiu, como o ``needs-restarting`` do RHEL: o mais recente entre o ``btime`` do kernel e o
-    início do PID 1. Num contêiner ou LXC o kernel é o do hospedeiro, e o PID 1 diz quando o "servidor" subiu."""
-    times = []
+def boot_time(proc="/proc", now=None, uptime=None):
+    """Quando o sistema subiu: o início do PID 1, pelo campo ``starttime`` de ``/proc/1/stat``.
+
+    Não serve a data de ``/proc/1``: o systemd monta um ``/proc`` próprio para o serviço (ProtectKernelTunables e
+    afins), e ali ela é a de quando o *serviço* subiu. O ``starttime`` é contado desde o boot do kernel, como o
+    CLOCK_BOOTTIME; a diferença é a idade do PID 1, que vale também num contêiner ou LXC, onde o kernel é o do
+    hospedeiro. Sem ele, vale o ``btime`` do kernel.
+    """
+    try:
+        with open(os.path.join(proc, "1", "stat"), encoding="utf-8", errors="replace") as handle:
+            # "1 (nome) S ...": o nome pode ter espaços e parênteses; starttime é o 22º campo (20º depois do nome).
+            ticks = int(handle.read().rpartition(")")[2].split()[19])
+        if uptime is None:
+            uptime = time.clock_gettime(CLOCK_BOOTTIME)
+        return (time.time() if now is None else now) - (uptime - ticks / float(os.sysconf("SC_CLK_TCK")))
+    except (OSError, ValueError, IndexError):
+        pass
     try:
         with open(os.path.join(proc, "stat"), encoding="ascii", errors="replace") as handle:
             for line in handle:
                 if line.startswith("btime "):
-                    times.append(float(line.split()[1]))
-                    break
+                    return float(line.split()[1])
     except (OSError, ValueError, IndexError):
         pass
+    return None
+
+
+def removed_packages(names, status=DPKG_STATUS):
+    """Dos pacotes em ``names``, os que o dpkg tem como removidos (só sobrou a configuração).
+
+    Remover um pacote também regrava o ``.list`` dele: sem isto, um ``autoremove`` de kernel antigo pareceria
+    kernel novo. Um pacote com mais de uma arquitetura só conta como removido se nenhuma estiver instalada.
+    """
+    states = {}
     try:
-        times.append(os.stat(os.path.join(proc, "1")).st_mtime)
+        with open(status, encoding="utf-8", errors="replace") as handle:
+            name = None
+            for line in handle:
+                if line.startswith("Package: "):
+                    name = line[9:].strip()
+                elif line.startswith("Status: ") and name in names:
+                    states.setdefault(name, set()).add(line.split()[-1])
     except OSError:
-        pass
-    return max(times) if times else None
+        return set()
+    return {name for name, found in states.items() if found <= {"config-files", "not-installed"}}
 
 
 def needs_reboot_package(name):
     return name in REBOOT_PACKAGES or is_kernel_package(name)
 
 
-def updated_since(boot, info_dir=DPKG_INFO):
+def updated_since(boot, info_dir=DPKG_INFO, status=DPKG_STATUS):
     """Pacotes críticos instalados ou atualizados depois do boot.
 
     O dpkg regrava ``/var/lib/dpkg/info/<pacote>[:arq].list`` toda vez que instala o pacote (atualização ou
-    reinstalação) e não mexe nele quando instala outros: a data do arquivo é a da última instalação.
+    reinstalação) e não mexe nele quando instala outros: a data do arquivo é a da última instalação. Os removidos
+    ficam de fora (ver :func:`removed_packages`).
     """
     names = set()
     try:
@@ -145,10 +176,10 @@ def updated_since(boot, info_dir=DPKG_INFO):
                 names.add(name)
         except OSError:
             pass
-    return sorted(names)
+    return sorted(names - removed_packages(names, status)) if names else []
 
 
-def reboot_required(path=REBOOT_FILE, info_dir=DPKG_INFO, proc="/proc"):
+def reboot_required(path=REBOOT_FILE, info_dir=DPKG_INFO, proc="/proc", status=DPKG_STATUS):
     """``(precisa, pacotes)``: o ``/var/run/reboot-required`` (Ubuntu, unattended-upgrades, dbus) ou um pacote crítico
     atualizado depois do boot (o Debian não cria aquele arquivo para o kernel, a libc6 e o systemd)."""
     needed, pkgs = False, set()
@@ -161,7 +192,7 @@ def reboot_required(path=REBOOT_FILE, info_dir=DPKG_INFO, proc="/proc"):
             pass
     boot = boot_time(proc)
     if boot is not None:
-        recent = updated_since(boot, info_dir)
+        recent = updated_since(boot, info_dir, status)
         if recent:
             needed = True
             pkgs.update(recent)

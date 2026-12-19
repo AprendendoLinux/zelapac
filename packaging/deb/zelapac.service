@@ -8,7 +8,7 @@ Wants=network-online.target
 Type=simple
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/python3 /usr/lib/zelapac/main.py
-ExecReload=/bin/systemctl kill --kill-whom=main --signal=HUP zelapac.service
+ExecReload=/bin/systemctl kill --kill-who=main --signal=HUP zelapac.service
 Restart=on-failure
 RestartSec=30
 # Configuração inválida (EX_CONFIG): não adianta reiniciar em loop.
