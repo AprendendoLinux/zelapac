@@ -83,7 +83,7 @@ zelapac --once >/tmp/once.log 2>&1 || { cat /tmp/once.log; die "--once"; }; sett
 expect "Telegram cita os 4 pacotes" "any(all(p in m['body']['text'] for p in ('demo-a','demo-b','demo-c','kernel')) for m in d['telegram'])"
 expect "kernel marcado como crítico" "any('ATUALIZA' in m['body']['text'] and 'DE KERNEL' in m['body']['text'] for m in d['telegram'])"
 expect "demo-b marcado como segurança" "any('demo-b (1.0-1 -> 2.0-1) [seguran' in e.get('text/plain','') for e in d['email'])"
-expect "e-mail com o comando do YUM" "any('yum update' in e.get('text/html','') for e in d['email'])"
+expect "e-mail manda falar com o analista, sem o comando do YUM" "any('Analista de Infraestrutura' in e.get('text/html','') and 'yum update' not in e.get('text/html','') for e in d['email'])"
 N=$(num "len(d['telegram'])"); zelapac --once >/tmp/once2.log 2>&1; settle
 [ "$(num "len(d['telegram'])")" = "$N" ] && ok "sem alerta repetido" || die "repetiu"
 
