@@ -10,7 +10,6 @@ import time
 from zelapac import HistoryEntry, PackageResult, Update, log, short_name
 
 LABEL = "APT"
-UPGRADE_COMMAND = "sudo apt update && sudo apt upgrade"
 HISTORY_LOG = "/var/log/apt/history.log"
 DPKG_LOG = "/var/log/dpkg.log"
 REBOOT_FILE = "/var/run/reboot-required"

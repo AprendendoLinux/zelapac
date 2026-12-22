@@ -17,7 +17,6 @@ import sys
 from zelapac import HistoryEntry, PackageResult, Update, log
 
 LABEL = "DNF"
-UPGRADE_COMMAND = "sudo dnf upgrade --refresh"
 DNF_HISTORY_DB = "/var/lib/dnf/history.sqlite"
 # O que muda quando o DNF baixa metadados novos ou o rpm instala pacotes (sem os arquivos -shm, que mudam até em leituras).
 DNF_WATCH = ("/var/cache/dnf/*/repodata/repomd.xml", "/var/lib/rpm/Packages", "/var/lib/rpm/rpmdb.sqlite",

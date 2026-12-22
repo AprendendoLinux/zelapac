@@ -16,7 +16,6 @@ import subprocess
 from zelapac import HistoryEntry, PackageResult, Update, log
 
 LABEL = "YUM"
-UPGRADE_COMMAND = "sudo yum update"
 PYTHON2 = "/usr/bin/python2"
 COLLECTOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "zelapac_yum_collect.py")
 YUM_HISTORY_DIR = "/var/lib/yum/history"

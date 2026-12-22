@@ -977,12 +977,14 @@ class AdminAlertEmailTests(unittest.TestCase):
         return am.Alert(kind, "srv", "10.0.0.1", updates, detected_at=epoch_utc(2026, 11, 24, 13, 0, 0),
                         tz="America/Sao_Paulo", **kw)
 
-    def test_kernel_alert_is_red_critical_and_has_command(self):
+    def test_kernel_alert_is_red_critical_and_points_to_analyst(self):
         page = self.alert([upd("linux-image-amd64"), upd("openssl", sec=True), upd("vim")], reboot=True,
                           reboot_pkgs=["linux-image"]).email_html()
         self.assertIn("CRÍTICO", page)
         self.assertIn("#dc2626", page)
-        self.assertIn("sudo apt update &amp;&amp; sudo apt upgrade", page)
+        self.assertIn("Fale com o Analista de Infraestrutura", page)
+        self.assertIn("agendar a instalação", page)
+        self.assertNotIn("sudo ", page)                           # o e-mail não ensina a atualizar
         self.assertIn("Detectado em", page)
         self.assertIn("24/11/2026 às 10:00", page)              # 13:00 UTC em São Paulo
         self.assertIn("Reinicialização pendente", page)
@@ -1001,8 +1003,14 @@ class AdminAlertEmailTests(unittest.TestCase):
         self.assertIn("Lembrete", self.alert([upd("vim")], kind="reminder").email_html())
         cleared = self.alert([], kind="cleared").email_html()
         self.assertIn("EM DIA", cleared)
-        self.assertNotIn("Como atualizar", cleared)
+        self.assertNotIn("Analista de Infraestrutura", cleared)
         reboot = self.alert([], kind="reboot", reboot=True, reboot_pkgs=["libc6"]).email_html()
+        self.assertIn("agendar a reinicialização", reboot)
+        self.assertIn("Não reinicie o servidor", reboot)
+        text = self.alert([], kind="reboot", reboot=True, reboot_pkgs=["libc6"]).email_text()
+        self.assertIn("Analista de Infraestrutura", text)
+        self.assertIn("agendar a instalação", self.alert([upd("vim")]).email_text())
+        self.assertNotIn("Analista", self.alert([], kind="cleared").email_text())
         self.assertIn("REINICIAR", reboot)
         self.assertIn("libc6", reboot)
         self.assertIn("TESTE", self.alert([upd("x")], kind="test").email_html())

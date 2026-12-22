@@ -103,7 +103,10 @@ rmdir /opt/dnf-monitor 2>/dev/null || :
 %{_docdir}/zelapac
 
 %changelog
-* Sat Dec 19 2026 Henrique Fagundes <henrique@henrique.tec.br> - @VERSION@-1
+* Tue Dec 22 2026 Henrique Fagundes <henrique@henrique.tec.br> - @VERSION@-1
+- E-mail de alerta orienta a falar com o Analista de Infraestrutura, sem ensinar a atualizar.
+
+* Sat Dec 19 2026 Henrique Fagundes <henrique@henrique.tec.br> - 1.2.1-1
 - Correção da detecção de reinício pendente no Debian e no Ubuntu (sem mudança na família RHEL).
 - systemctl reload corrigido no EL8 (systemd anterior ao 252).
 
