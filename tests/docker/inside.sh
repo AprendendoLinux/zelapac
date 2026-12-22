@@ -104,7 +104,7 @@ wait_for "[ \$(num \"len(d['telegram'])\") -gt $N ]" 150 || { cat /tmp/daemon.lo
 grep -q 'mudou as listas/pacotes' /tmp/daemon.log && ok "alerta imediato" || { cat /tmp/daemon.log; die "não foi pela detecção"; }
 # o e-mail sai depois do Telegram: espera chegar antes de conferir
 wait_for "[ \$(num \"any('demo-a' in e.get('text/plain','') and '3.0' in e.get('text/plain','') for e in d['email'])\") = True ]" 60 || true
-expect "o alerta cita demo-a 3.0 e o comando do $FAM" "any('demo-a' in e.get('text/plain','') and '3.0' in e.get('text/plain','') and '$FAM upgrade' in e.get('text/html','') for e in d['email'])"
+expect "o alerta cita demo-a 3.0 e manda falar com o analista" "any('demo-a' in e.get('text/plain','') and '3.0' in e.get('text/plain','') and 'Analista de Infraestrutura' in e.get('text/html','') and 'sudo ' not in e.get('text/html','') for e in d['email'])"
 kill -TERM $DPID; wait $DPID && ok "SIGTERM limpo" || die "saída do daemon"
 
 step "Reinício pendente: avisa uma vez e não repete no mesmo dia"

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2
+
+- **E-mail de alerta sem instruções de atualização:** o bloco "Como atualizar", com o comando do APT, DNF ou YUM, dá
+  lugar a um banner que orienta a falar com o Analista de Infraestrutura responsável pelo servidor, para agendar a
+  instalação. O alerta e o lembrete de reinicialização trazem o mesmo banner, para agendar a reinicialização. Vale
+  também para a versão em texto do e-mail.
+
 ## 1.2.1
 
 - **Debian e Ubuntu: correção do aviso de reinício pendente.** Na 1.2.0, o serviço só percebia kernel, `libc6`, `systemd`,

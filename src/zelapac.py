@@ -39,7 +39,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid
 
-__version__ = "1.2.1"
+__version__ = "1.2.2"
 PRODUCT = "Zelapac"
 PROG = "zelapac"
 
@@ -712,6 +712,10 @@ class Alert(object):
         if self.reboot:
             lines += ["", "Reinicialização pendente" +
                       (": " + ", ".join(self.reboot_pkgs) if self.reboot_pkgs else ".")]
+        if self.kind == "reboot":
+            lines += ["", CONTACT_TEXT % CONTACT_REBOOT]
+        elif self.updates and self.kind != "cleared":
+            lines += ["", CONTACT_TEXT % CONTACT_INSTALL]
         lines += ["", "-- Gerado automaticamente pelo Zelapac"]
         return "\n".join(lines)
 
@@ -816,13 +820,11 @@ class Alert(object):
             names = (" (%s)" % esc(", ".join(self.reboot_pkgs[:8]))) if self.reboot_pkgs else ""
             parts.append(_callout("🔁", "Reinicialização pendente", "O servidor precisa ser reiniciado para concluir "
                                   "atualizações já instaladas%s." % names, AMBER, "#fffbeb", "#fde68a"))
+        if self.kind == "reboot":
+            parts.append(_contact_banner(CONTACT_REBOOT))
 
         if self.updates and self.kind != "cleared":
-            parts.append(_section("Como atualizar"))
-            parts.append("<table role=\"presentation\" width=\"100%%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>"
-                         "<td class=\"cmd\" bgcolor=\"#0f172a\" style=\"background:#0f172a;border-radius:10px;padding:14px 18px;"
-                         "font:500 14px/1.6 %s;color:#e2e8f0;\"><span style=\"color:#64748b;\">$</span> "
-                         "<span style=\"color:#86efac;\">%s</span></td></tr></table>" % (MONO, html.escape(get_backend().UPGRADE_COMMAND)))
+            parts.append(_contact_banner(CONTACT_INSTALL))
             parts.append(_section("Pacotes (%d)" % total))
             parts.append(
                 "<table role=\"presentation\" width=\"100%%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" "
@@ -916,6 +918,30 @@ def _callout(icon, title, text, color, background, border):
             % (background, background, border, color, FONT, color, icon, title, FONT, text))
 
 
+CONTACT_TITLE = "Fale com o Analista de Infraestrutura"
+CONTACT_TEXT = ("Não %s por conta própria: entre em contato com o Analista de Infraestrutura "
+                "responsável por este servidor para agendar %s.")
+CONTACT_INSTALL = ("faça a atualização", "a instalação")
+CONTACT_REBOOT = ("reinicie o servidor", "a reinicialização")
+
+
+def _contact_banner(action):
+    """Banner que manda falar com o analista responsável (o e-mail não ensina a atualizar)."""
+    return ("<table role=\"presentation\" width=\"100%%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" "
+            "style=\"margin-top:26px;\"><tr><td class=\"contact\" bgcolor=\"#1e3a8a\" style=\"background:#1e3a8a;"
+            "background-image:linear-gradient(135deg,#0f172a 0%%,#1e3a8a 100%%);border-radius:12px;padding:20px 22px;"
+            "border-left:5px solid #60a5fa;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">"
+            "<tr><td valign=\"top\" style=\"padding-right:16px;\"><div style=\"width:44px;height:44px;border-radius:22px;"
+            "background:#2563eb;background:rgba(96,165,250,.22);text-align:center;font:400 22px/44px %(f)s;\">👷</div></td>"
+            "<td valign=\"top\"><div style=\"font:700 11px/1 %(f)s;color:#93c5fd;text-transform:uppercase;"
+            "letter-spacing:1.4px;padding-bottom:7px;\">Próximo passo</div>"
+            "<div style=\"font:700 17px/1.35 %(f)s;color:#ffffff;\">%(title)s</div>"
+            "<div style=\"font:400 14px/1.6 %(f)s;color:#dbeafe;padding-top:6px;\">%(text)s</div></td></tr></table>"
+            "</td></tr></table>" % {"f": FONT, "title": CONTACT_TITLE,
+                                     "text": html.escape(CONTACT_TEXT % action).replace(
+                                         "por conta própria", "<strong style=\"color:#ffffff;\">por conta própria</strong>")})
+
+
 def _section(title):
     return ("<div style=\"font:800 12px/1 %s;color:%s;text-transform:uppercase;letter-spacing:1.4px;margin:30px 0 12px;"
             "padding-bottom:9px;border-bottom:1px solid #e2e8f0;\">%s</div>" % (FONT, SLATE, title))
@@ -989,7 +1015,7 @@ EMAIL_CSS = (
     ".c4 .cc{display:block!important;float:left!important;width:50%!important;box-sizing:border-box!important;"
     "padding:0 4px 8px 4px!important}.c4 .cc:nth-child(odd){padding-left:0!important}"
     ".c4 .cc:nth-child(even){padding-right:0!important}"
-    ".cmd{font-size:12px!important;padding:12px 14px!important}}"
+    ".contact{padding:16px 16px!important}}"
 )
 
 

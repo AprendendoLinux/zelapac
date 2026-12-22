@@ -167,7 +167,6 @@ class MiscTests(unittest.TestCase):
 
     def test_labels_and_command(self):
         self.assertEqual(am.LABEL, "YUM")
-        self.assertEqual(am.UPGRADE_COMMAND, "sudo yum update")
 
     def test_collector_is_valid_python2_style_code(self):
         path = os.path.join(os.path.dirname(__file__), "..", "..", "src", "zelapac_yum_collect.py")
